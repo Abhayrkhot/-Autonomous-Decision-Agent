@@ -475,8 +475,10 @@ def model(phase: str) -> None:
     check(phase, "model-backed sync run", run.status_code == 200, run.text)
     check(
         phase,
-        "draft comes from the model",
-        body["tool_results"][0]["tool"] == "model_draft"
+        "the model chose the tools and the decision",
+        body["policy"] == "e2e-stub"
+        and [step["tool"] for step in body["steps"]]
+        == ["search_documents", "get_customer_signals", "submit_decision"]
         and body["recommended_action"] == "Offer a guided onboarding session",
     )
     check(
@@ -708,10 +710,21 @@ def observability(phase: str) -> None:
         and operations & {"SELECT", "INSERT", "UPDATE"},
         sorted(operations),
     )
+    # Spans leave each process in batches every few seconds; wait for the reconcile.
+    deadline = time.monotonic() + 30
+    while not (reconciles := traces("ada-worker", "action.reconcile")):
+        if time.monotonic() > deadline:
+            break
+        time.sleep(1)
+    check(phase, "the reconciler's redelivery is traced", reconciles)
+    idle = [
+        t for t in traces("ada-worker", "SELECT").values() if len(t["operations"]) == 1
+    ]
     check(
         phase,
-        "the reconciler's redelivery is traced",
-        traces("ada-worker", "action.reconcile"),
+        "idle polling does not create one-span traces",
+        not idle,
+        len(idle),
     )
 
 

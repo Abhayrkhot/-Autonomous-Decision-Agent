@@ -18,6 +18,13 @@ from opentelemetry.sdk.trace.export import (
     SimpleSpanProcessor,
     SpanExporter,
 )
+from opentelemetry.sdk.trace.sampling import (
+    ALWAYS_ON,
+    Decision,
+    ParentBased,
+    Sampler,
+    SamplingResult,
+)
 from prometheus_client import Counter, Gauge, Histogram, start_http_server
 
 tracer = trace.get_tracer("autonomous_decision_agent")
@@ -66,6 +73,38 @@ ACTIONS = Gauge(
 )
 
 
+class SkipOrphanClientSpans(Sampler):
+    """Keep every trace of real work; drop client spans that start a trace.
+
+    Database and HTTP client spans inside a request, job or reconciliation have a
+    parent and are kept. Without a parent they come from the workers' idle polling
+    (claiming jobs, sampling gauges), which would otherwise add a one-span trace per
+    poll and bury the traces that matter.
+    """
+
+    _inner = ParentBased(ALWAYS_ON)
+
+    def should_sample(
+        self,
+        parent_context,
+        trace_id,
+        name,
+        kind=None,
+        attributes=None,
+        links=None,
+        trace_state=None,
+    ) -> SamplingResult:
+        parent = trace.get_current_span(parent_context).get_span_context()
+        if not parent.is_valid and kind == trace.SpanKind.CLIENT:
+            return SamplingResult(Decision.DROP)
+        return self._inner.should_sample(
+            parent_context, trace_id, name, kind, attributes, links, trace_state
+        )
+
+    def get_description(self) -> str:
+        return "SkipOrphanClientSpans"
+
+
 def configure_tracing(service: str, exporter: SpanExporter | None = None) -> bool:
     """Install the global tracer provider once per process; return whether tracing is on."""
     global _provider
@@ -83,7 +122,10 @@ def configure_tracing(service: str, exporter: SpanExporter | None = None) -> boo
     else:
         processor = SimpleSpanProcessor(exporter)
     name = os.getenv("OTEL_SERVICE_NAME") or service
-    _provider = TracerProvider(resource=Resource.create({"service.name": name}))
+    _provider = TracerProvider(
+        resource=Resource.create({"service.name": name}),
+        sampler=SkipOrphanClientSpans(),
+    )
     _provider.add_span_processor(processor)
     trace.set_tracer_provider(_provider)
     from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor

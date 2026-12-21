@@ -81,6 +81,20 @@ class PostgresRunStore:
             row = await cursor.fetchone()
             return RunRecord.model_validate(row[0]) if row else None
 
+    async def outcome_history(
+        self, owner_id: str, customer: str, limit: int = 5
+    ) -> list[dict]:
+        """Outcomes recorded for this owner's earlier runs for the same customer."""
+        async with self.pool.connection() as connection:
+            cursor = await connection.execute(
+                "SELECT r.record->'response'->>'recommended_action', (f.body->>'task_completed')::boolean, f.created_at FROM feedback f JOIN runs r ON r.run_id = f.run_id WHERE f.owner_id = %s AND r.owner_id = %s AND r.record->'request'->'context'->>'name' = %s ORDER BY f.created_at DESC, f.event_id LIMIT %s",
+                (owner_id, owner_id, customer, limit),
+            )
+            return [
+                {"action": action, "task_completed": completed, "recorded_at": when}
+                for action, completed, when in await cursor.fetchall()
+            ]
+
     async def list(
         self, owner_id: str = "local", limit: int = 20, offset: int = 0
     ) -> list[RunRecord]:

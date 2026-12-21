@@ -20,9 +20,10 @@ from app.agent import DecisionAgent
 from app.errors import InvalidInput, NotFound
 from app.guardrails import validate_request
 from app.knowledge import PostgresKnowledge
+from app.loop import AgentStopped
 from app.models import AgentRequest, ResponseModel
 from app.postgres import PostgresRunStore
-from app.provider import DecisionProvider
+from app.provider import ModelPolicy
 from app.storage import InMemoryRunStore, RunRecord
 from app.telemetry import (
     JOBS_FINISHED,
@@ -66,7 +67,7 @@ class JobService:
         self,
         store: PostgresRunStore,
         redis_url: str | None = None,
-        lease_seconds: float = 60,
+        lease_seconds: float = 120,
         capacity: int = 100,
     ):
         if lease_seconds <= 0 or capacity < 1:
@@ -188,7 +189,9 @@ class JobService:
             )
             return await cur.fetchone()
 
-    async def finish(self, job: dict, record: RunRecord | None) -> None:
+    async def finish(
+        self, job: dict, record: RunRecord | None, error: str = "execution_failed"
+    ) -> None:
         success = record is not None
         status = (
             "completed" if success else ("failed" if job["attempts"] >= 3 else "queued")
@@ -199,7 +202,7 @@ class JobService:
                 (
                     status,
                     job["job_id"] if success else None,
-                    None if success else "execution_failed",
+                    None if success else error,
                     2 ** job["attempts"],
                     job["job_id"],
                     job["lease_token"],
@@ -222,7 +225,7 @@ class JobService:
                     ),
                 )
 
-    async def run_once(self, provider: DecisionProvider | None = None) -> bool:
+    async def run_once(self, provider: ModelPolicy | None = None) -> bool:
         job = await self.claim()
         if job is None:
             return False
@@ -231,23 +234,29 @@ class JobService:
         ) as span:
             span.set_attribute("ada.job_id", str(job["job_id"]))
             span.set_attribute("ada.job_attempt", job["attempts"])
-            record = None
+            record, error = None, "execution_failed"
             try:
                 request = AgentRequest.model_validate(job["request"])
-                async with asyncio.timeout(min(45, self.lease_seconds * 0.8)):
+                budget = self.lease_seconds * 0.8
+                async with asyncio.timeout(budget):
                     response = await DecisionAgent(
                         InMemoryRunStore(),
                         provider=provider,
                         knowledge=PostgresKnowledge(self.store),
+                        history=self.store,
+                        deadline=budget,
                     ).run(request, job["owner_id"])
                 record = RunRecord(
                     owner_id=job["owner_id"], request=request, response=response
                 )
+            except AgentStopped as exc:
+                error = f"agent_{exc.reason}"
+                span.set_attribute("error.type", error)
             except Exception as exc:
                 # Persist a stable error code; never leak provider/customer details.
                 span.set_attribute("error.type", type(exc).__name__)
             try:
-                await self.finish(job, record)
+                await self.finish(job, record, error)
             except JobError:
                 span.set_attribute("ada.job_fenced", True)  # Another worker won.
         return True

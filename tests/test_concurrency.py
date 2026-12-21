@@ -1,4 +1,5 @@
 import asyncio
+import dataclasses
 from uuid import UUID
 
 import httpx
@@ -7,7 +8,7 @@ import pytest
 from app.agent import DecisionAgent
 from app.main import create_app
 from app.storage import InMemoryRunStore
-from app.tools import ToolRegistry, create_follow_up, draft_message
+from app.tools import ToolRegistry, default_registry, search_documents
 from tests.helpers import make_request
 
 
@@ -15,18 +16,20 @@ async def exercise_interleaving(count=300, capacity=50):
     active = 0
     peak_active = 0
 
-    async def yielding_draft(data):
+    async def yielding_search(context, args):
         nonlocal active, peak_active
         active += 1
         peak_active = max(active, peak_active)
         await asyncio.sleep(0)
-        result = await draft_message(data)
+        result = await search_documents(context, args)
         active -= 1
         return result
 
     registry = ToolRegistry()
-    registry.register("draft_message", yielding_draft)
-    registry.register("create_follow_up", create_follow_up)
+    for spec in default_registry().specs():
+        if spec.name == "search_documents":
+            spec = dataclasses.replace(spec, handler=yielding_search)
+        registry.register(spec)
     store = InMemoryRunStore(capacity)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=create_app(store, registry=registry)),

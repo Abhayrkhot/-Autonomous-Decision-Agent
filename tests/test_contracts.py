@@ -5,25 +5,26 @@ from pydantic import ValidationError
 
 from app.guardrails import GuardrailViolation, validate_request
 from app.models import AgentRequest, Context, Document
-from app.planner import make_plan
+from app.planner import HELP, NEXT_STEP, choose_action
 from tests.helpers import make_request
 
 
 @pytest.mark.parametrize("engagement", ["low", "medium", "high"])
 @pytest.mark.parametrize("success", [True, False, None])
-def test_planner_truth_table(engagement, success):
-    _, action = make_plan(
-        make_request(
-            outcome_signals={
-                "engagement": engagement,
-                "last_action_success": success,
-            }
-        )
+@pytest.mark.parametrize("recorded", [None, True, False])
+def test_planner_truth_table(engagement, success, recorded):
+    history = [] if recorded is None else [{"action": "x", "task_completed": recorded}]
+    action = choose_action(
+        {
+            "engagement": engagement,
+            "last_action_success": success,
+            "recorded_outcomes": history,
+        }
     )
     expected = (
-        "Offer assistance and ask one clarifying question"
-        if engagement == "low" or success is False
-        else "Suggest a focused next step"
+        HELP
+        if engagement == "low" or success is False or recorded is False
+        else NEXT_STEP
     )
     assert action == expected
 

@@ -8,11 +8,11 @@ from pathlib import Path
 
 from app.agent import DecisionAgent
 from app.models import AgentRequest
-from app.provider import DecisionProvider
+from app.provider import ModelPolicy
 from app.storage import InMemoryRunStore
 
 
-async def run_suite(path: Path, provider: DecisionProvider | None = None) -> dict:
+async def run_suite(path: Path, provider: ModelPolicy | None = None) -> dict:
     dataset = json.loads(path.read_text())
     cases = dataset["cases"]
     if not cases or len({case["id"] for case in cases}) != len(cases):
@@ -26,7 +26,7 @@ async def run_suite(path: Path, provider: DecisionProvider | None = None) -> dic
             "action_correct": response.recommended_action == case["expected_action"],
             "retrieval_correct": retrieved == set(case["expected_sources"]),
             "citation_valid": set(response.citations) <= retrieved,
-            "tool_sequence_correct": [tool.tool for tool in response.tool_results]
+            "tool_sequence_correct": [step.tool for step in response.steps]
             == case["expected_tools"],
             "format_complete": bool(response.plan and response.message)
             and response.evaluation.within_message_limit,

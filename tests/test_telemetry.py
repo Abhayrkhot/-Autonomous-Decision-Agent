@@ -113,3 +113,18 @@ def test_api_serves_metrics_port_for_its_lifetime(monkeypatch):
     monkeypatch.delenv("DATABASE_URL", raising=False)
     with TestClient(create_app()) as client:
         assert client.get("/health").status_code == 200
+
+
+def test_orphan_client_spans_are_dropped(spans):
+    from opentelemetry.trace import SpanKind
+
+    with telemetry.tracer.start_as_current_span("poll", kind=SpanKind.CLIENT):
+        pass
+    with telemetry.tracer.start_as_current_span("job.run"):
+        with telemetry.tracer.start_as_current_span("SELECT", kind=SpanKind.CLIENT):
+            pass
+    names = sorted(span.name for span in spans.get_finished_spans())
+    assert names == ["SELECT", "job.run"]
+    assert (
+        telemetry.SkipOrphanClientSpans().get_description() == "SkipOrphanClientSpans"
+    )

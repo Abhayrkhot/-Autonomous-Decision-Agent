@@ -27,10 +27,11 @@ from app.feedback import FeedbackError, FeedbackService, HumanReview, Outcome
 from app.guardrails import GuardrailViolation
 from app.jobs import JobError, JobService, JobStatus, QueueFull
 from app.knowledge import PostgresKnowledge
+from app.loop import AgentStopped
 from app.models import AgentRequest, AgentResponse, Document
 from app.operations import OperationalMiddleware
 from app.postgres import PostgresRunStore
-from app.provider import DecisionProvider, ProviderError, provider_from_env
+from app.provider import ModelPolicy, ProviderError, provider_from_env
 from app.storage import InMemoryRunStore, RunRecord, RunStore
 from app.telemetry import configure_tracing, instrument_app, start_metrics_server
 from app.tools import ToolRegistry
@@ -39,7 +40,7 @@ from app.tools import ToolRegistry
 def create_app(
     store: RunStore | None = None,
     registry: ToolRegistry | None = None,
-    provider: DecisionProvider | None = None,
+    provider: ModelPolicy | None = None,
 ) -> FastAPI:
     if os.getenv("DEPLOYMENT_MODE", "local") == "staging" and not os.getenv(
         "API_TOKENS_JSON"
@@ -126,6 +127,7 @@ def create_app(
         registry=registry,
         provider=configured_provider,
         knowledge=knowledge,
+        history=selected if isinstance(selected, PostgresRunStore) else None,
     )
 
     @application.post("/knowledge/documents")
@@ -169,6 +171,11 @@ def create_app(
             return await agent.run(request, owner_id=principal.owner_id)
         except ProviderError as exc:
             raise HTTPException(502, str(exc)) from exc
+        except AgentStopped as exc:
+            # The trace of the failed attempt stays in logs and spans, not the reply.
+            raise HTTPException(502, str(exc)) from exc
+        except TimeoutError as exc:
+            raise HTTPException(504, "Agent deadline exceeded") from exc
         except GuardrailViolation as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 

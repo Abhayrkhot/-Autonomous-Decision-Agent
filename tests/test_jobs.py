@@ -10,6 +10,7 @@ from psycopg import OperationalError
 from redis.exceptions import ConnectionError
 
 from app.jobs import JobError, JobService, QueueFull
+from app.loop import Turn
 from app.main import create_app
 from app.models import AgentRequest
 from app.postgres import PostgresRunStore, migrate
@@ -196,19 +197,27 @@ def test_worker_failure_fencing_and_loop(monkeypatch):
         async with services() as jobs:
 
             class BrokenProvider:
-                async def generate(self, *args):
+                name = model = "broken"
+
+                async def next_turn(self, *args):
                     raise RuntimeError("private details")
 
-            entry = await jobs.submit(sample(), "owner", "fail")
-            assert await jobs.run_once(BrokenProvider())
-            assert (
-                await jobs.get(entry.job_id, "owner")
-            ).error_code == "execution_failed"
-            await jobs.cancel(entry.job_id, "owner")
+            class SilentProvider(BrokenProvider):
+                async def next_turn(self, *args):
+                    return Turn(calls=[], text="I will not use tools")
+
+            for key, provider, code in [
+                ("fail", BrokenProvider(), "execution_failed"),
+                ("silent", SilentProvider(), "agent_invalid_calls"),
+            ]:
+                entry = await jobs.submit(sample(), "owner", key)
+                assert await jobs.run_once(provider)
+                assert (await jobs.get(entry.job_id, "owner")).error_code == code
+                await jobs.cancel(entry.job_id, "owner")
             entry = await jobs.submit(sample(), "owner", "fenced")
             original = jobs.finish
 
-            async def lost(job, record):
+            async def lost(job, record, error):
                 raise JobError("lost")
 
             monkeypatch.setattr(jobs, "finish", lost)
