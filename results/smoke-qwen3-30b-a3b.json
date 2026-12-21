@@ -1,0 +1,282 @@
+[
+  {
+    "id": "low-False",
+    "ok": true,
+    "seconds": 1.4608510119724087,
+    "steps": [
+      [
+        "get_customer_signals",
+        "ok"
+      ],
+      [
+        "search_documents",
+        "ok"
+      ],
+      [
+        "search_documents",
+        "ok"
+      ],
+      [
+        "check_message",
+        "ok"
+      ],
+      [
+        "submit_decision",
+        "ok"
+      ]
+    ],
+    "action": "Ask customer to specify onboarding need",
+    "message": "We see you're getting started and want to help. Let us know what part of onboarding you'd like support with, and we\u2019ll guide you through it.",
+    "citations": [],
+    "generation": {
+      "model": "Qwen/Qwen3-30B-A3B-Instruct-2507-FP8",
+      "prompt_version": "agent-v2",
+      "input_tokens": 5054,
+      "output_tokens": 264,
+      "turns": 5,
+      "cost_usd": null
+    }
+  },
+  {
+    "id": "low-True",
+    "ok": true,
+    "seconds": 1.217174861987587,
+    "steps": [
+      [
+        "get_customer_signals",
+        "ok"
+      ],
+      [
+        "search_documents",
+        "ok"
+      ],
+      [
+        "search_documents",
+        "ok"
+      ],
+      [
+        "check_message",
+        "ok"
+      ],
+      [
+        "submit_decision",
+        "ok"
+      ]
+    ],
+    "action": "Request specific onboarding needs",
+    "message": "We\u2019re here to help with your onboarding. Please let us know what specific steps you need assistance with.",
+    "citations": [],
+    "generation": {
+      "model": "Qwen/Qwen3-30B-A3B-Instruct-2507-FP8",
+      "prompt_version": "agent-v2",
+      "input_tokens": 5043,
+      "output_tokens": 236,
+      "turns": 5,
+      "cost_usd": null
+    }
+  },
+  {
+    "id": "medium-False",
+    "ok": true,
+    "seconds": 1.3041616479749791,
+    "steps": [
+      [
+        "get_customer_signals",
+        "ok"
+      ],
+      [
+        "search_documents",
+        "ok"
+      ],
+      [
+        "search_documents",
+        "ok"
+      ],
+      [
+        "check_message",
+        "ok"
+      ],
+      [
+        "submit_decision",
+        "ok"
+      ]
+    ],
+    "action": "Ask for specific onboarding challenges",
+    "message": "We can help you get started with onboarding. Please let us know what specific steps you're having trouble with.",
+    "citations": [],
+    "generation": {
+      "model": "Qwen/Qwen3-30B-A3B-Instruct-2507-FP8",
+      "prompt_version": "agent-v2",
+      "input_tokens": 5050,
+      "output_tokens": 258,
+      "turns": 5,
+      "cost_usd": null
+    }
+  },
+  {
+    "id": "medium-True",
+    "ok": true,
+    "seconds": 1.2256291169906035,
+    "steps": [
+      [
+        "get_customer_signals",
+        "ok"
+      ],
+      [
+        "search_documents",
+        "ok"
+      ],
+      [
+        "search_documents",
+        "ok"
+      ],
+      [
+        "check_message",
+        "ok"
+      ],
+      [
+        "submit_decision",
+        "ok"
+      ]
+    ],
+    "action": "Send onboarding guide",
+    "message": "We\u2019ve prepared a step-by-step guide to help you get started with onboarding. You can find it here: [guide].",
+    "citations": [
+      "guide"
+    ],
+    "generation": {
+      "model": "Qwen/Qwen3-30B-A3B-Instruct-2507-FP8",
+      "prompt_version": "agent-v2",
+      "input_tokens": 5059,
+      "output_tokens": 238,
+      "turns": 5,
+      "cost_usd": null
+    }
+  },
+  {
+    "id": "high-False",
+    "ok": true,
+    "seconds": 1.2067119129933417,
+    "steps": [
+      [
+        "get_customer_signals",
+        "ok"
+      ],
+      [
+        "search_documents",
+        "ok"
+      ],
+      [
+        "search_documents",
+        "ok"
+      ],
+      [
+        "check_message",
+        "ok"
+      ],
+      [
+        "submit_decision",
+        "ok"
+      ]
+    ],
+    "action": "Send onboarding guide",
+    "message": "We see you're getting started\u2014here\u2019s a step-by-step guide to help you through onboarding.",
+    "citations": [
+      "guide"
+    ],
+    "generation": {
+      "model": "Qwen/Qwen3-30B-A3B-Instruct-2507-FP8",
+      "prompt_version": "agent-v2",
+      "input_tokens": 5044,
+      "output_tokens": 232,
+      "turns": 5,
+      "cost_usd": null
+    }
+  },
+  {
+    "id": "high-True",
+    "ok": true,
+    "seconds": 1.3321870100335218,
+    "steps": [
+      [
+        "get_customer_signals",
+        "ok"
+      ],
+      [
+        "search_documents",
+        "ok"
+      ],
+      [
+        "search_documents",
+        "ok"
+      ],
+      [
+        "check_message",
+        "ok"
+      ],
+      [
+        "submit_decision",
+        "ok"
+      ]
+    ],
+    "action": "Send onboarding guide to customer",
+    "message": "We\u2019re here to help you get started! Please review our onboarding guide to set up your account and explore key features [guide].",
+    "citations": [
+      "guide"
+    ],
+    "generation": {
+      "model": "Qwen/Qwen3-30B-A3B-Instruct-2507-FP8",
+      "prompt_version": "agent-v2",
+      "input_tokens": 5057,
+      "output_tokens": 265,
+      "turns": 5,
+      "cost_usd": null
+    }
+  },
+  {
+    "id": "no-evidence",
+    "ok": true,
+    "seconds": 1.5898783380398527,
+    "steps": [
+      [
+        "get_customer_signals",
+        "ok"
+      ],
+      [
+        "search_documents",
+        "ok"
+      ],
+      [
+        "search_documents",
+        "ok"
+      ],
+      [
+        "search_documents",
+        "ok"
+      ],
+      [
+        "get_customer_signals",
+        "rejected"
+      ],
+      [
+        "check_message",
+        "ok"
+      ],
+      [
+        "submit_decision",
+        "ok"
+      ]
+    ],
+    "action": "Ask for clarification on the customer's onboarding needs",
+    "message": "I'm here to help you get started. Could you let me know what specific part of onboarding you need assistance with?",
+    "citations": [],
+    "generation": {
+      "model": "Qwen/Qwen3-30B-A3B-Instruct-2507-FP8",
+      "prompt_version": "agent-v2",
+      "input_tokens": 7223,
+      "output_tokens": 299,
+      "turns": 7,
+      "cost_usd": null
+    }
+  }
+]

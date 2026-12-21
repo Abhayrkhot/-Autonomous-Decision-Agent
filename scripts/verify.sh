@@ -7,3 +7,4 @@ python -m pytest --cov=app --cov=scripts --cov-branch --cov-report=term-missing 
 report=$(mktemp)
 trap 'rm -f "$report"' EXIT
 python -m app.evaluation_suite --output "$report"
+python -m evals.report --check

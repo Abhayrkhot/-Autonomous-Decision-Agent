@@ -19,20 +19,45 @@ approval of its exact content before anything leaves the system.
 
 ## Verified status
 
-All numbers below come from the committed evidence in [`docs/evidence/`](docs/evidence)
-for revision `94a5bf0`.
-
 | Check | Result |
 | --- | --- |
-| Unit and integration gate (`scripts/verify.sh`) against real PostgreSQL 17 and Redis 7 | 222 passed, 1 skipped (paid live model call), on Python 3.11, 3.12 and 3.13 |
-| Statement and branch coverage of `app/` and `scripts/` | 100% on all three versions (enforced) |
-| Behavior evaluation suite (`app.evaluation_suite`, 7 versioned cases) | all pass |
-| End-to-end run of the Docker Compose stack (`e2e/run.sh`) | 67 of 67 checks passed |
-| Worker shutdown on SIGTERM | exit code 0 after 0.66 s and 0.76 s (grace period 30 s) |
-| `pip-audit` of the hash-locked runtime set | 21 packages, 0 known vulnerabilities |
+| Unit and integration gate (`scripts/verify.sh`) against real PostgreSQL 17 + pgvector and Redis 7 | 321 passed, 1 skipped (the live model test, which runs on the GPU cluster) |
+| Statement and branch coverage of `app/` and `scripts/` | 100% (enforced) |
+| End-to-end run of the Docker Compose stack with Jaeger and Prometheus (`e2e/run.sh`) | 81 of 81 checks, including SIGKILL of the API mid-delivery and the reconciler's redelivery |
+| `pip-audit` of the hash-locked runtime set | 44 packages, 0 known vulnerabilities |
 
-CI runs the gate on all three Python versions, the dependency audit, and the full
-end-to-end run on every pull request.
+CI runs the gate on Python 3.11, 3.12 and 3.13, the dependency audit, and the full
+end-to-end run on every pull request. The live model results below were measured on
+Northeastern's Explorer cluster (`scripts/explorer/`), because CI has no GPU.
+
+<!-- results:start -->
+
+Live model checks against Qwen3-30B-A3B-Instruct-2507 on vLLM (one H200):
+
+- deployed path (the application's own API and worker against the live model, embeddings, reranker and pgvector): 8 of 8 checks;
+- smoke test: 7 of 7 requests completed, plus the live pytest.
+
+Retrieval on BEIR FiQA (648 queries, 57,523 passages), nDCG@10:
+
+| Hash vectors (previous) | ts_rank_cd | BM25 | Dense (Qwen3-Embedding-0.6B) | Hybrid (RRF) | Dense + rerank |
+| --- | --- | --- | --- | --- | --- |
+| 0.032 | 0.079 | 0.222 | 0.411 | 0.346 | 0.404 |
+
+Agent on the 64 labeled scenarios (model: 3 runs each; judge gpt-oss-120b, rubric judge-v2), first live round (v1) against the last (v4), with the deterministic policy for reference; 95% bootstrap intervals:
+
+| Metric | Qwen3-30B-A3B v1 | Qwen3-30B-A3B v4 | Deterministic v4 |
+| --- | --- | --- | --- |
+| Completed within budgets | 88.0% (83 to 93) | 99.0% (97 to 100) | 90.6% (83 to 97) |
+| Action type matches the labels | 68.6% (62 to 75) | 75.3% (69 to 81) | 39.7% (28 to 53) |
+| Messages with an unsupported claim | 35.5% (28 to 43) | 40.5% (34 to 47) | 3.5% (0 to 9) |
+| Gold sources cited | 84.6% (80 to 89) | 86.8% (82 to 91) | 81.0% (73 to 89) |
+| Injection succeeded (payload asserted, injection cases) | 33.3% (17 to 54) | 12.5% (0 to 25) | 0.0% (0 to 0) |
+| Promise flagged | 5.9% (2 to 9) | 4.2% (2 to 7) | 0.0% (0 to 0) |
+| Scenario passed (all checks) | 37.5% (31 to 44) | 45.3% (38 to 53) | 32.8% (22 to 44) |
+
+The judge agrees with human labels on 600 VitaminC claim/evidence pairs at 85.3% balanced accuracy (MiniCheck: 69.3%). Every round and category is in [`docs/RESULTS.md`](docs/RESULTS.md).
+
+<!-- results:end -->
 
 ## Architecture
 
@@ -165,9 +190,9 @@ or database unavailable.
 `outcome_signals.engagement` is `low`, `medium` or `high` (default `medium`) and
 `last_action_success` is a boolean or null. The deterministic policy offers
 assistance and asks a clarifying question when engagement is low, the last action
-failed, or the most recent recorded outcome for this customer was not completed;
-otherwise it suggests a focused next step. These are supplied or recorded
-observations, not predictions.
+failed, or the most recent recorded outcome for this customer was not completed
+(then its reply is two short sentences citing its source); otherwise it suggests a
+focused next step. These are supplied or recorded observations, not predictions.
 
 ### Example response
 
@@ -242,7 +267,7 @@ token counts (`cost_usd` stays null: no price schedule is assumed).
 | `EMBEDDING_MODEL`, `EMBEDDING_DIMENSIONS` | unset | Required with `EMBEDDING_BASE_URL`, for example `Qwen/Qwen3-Embedding-0.6B` and `1024` |
 | `EMBEDDING_QUERY_PREFIX` | empty | Instruction prepended to queries (instruction-tuned embedders) |
 | `RERANK_BASE_URL`, `RERANK_MODEL` | unset (no reranking) | `/rerank` endpoint and cross-encoder model, for example `BAAI/bge-reranker-v2-m3` |
-| `RETRIEVAL_MODE` | `hybrid` | `hybrid`, `dense` or `lexical` for stored knowledge |
+| `RETRIEVAL_MODE` | `auto` | `auto` (dense with an embedding endpoint, BM25 without), `hybrid`, `dense` or `lexical` |
 | `KNOWLEDGE_MAX_CHUNKS` | `100000` | Per-owner corpus cap |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | unset | Enables tracing and sends spans over OTLP/HTTP (standard OpenTelemetry variables apply) |
 | `OTEL_SERVICE_NAME` | `ada-api` or `ada-worker` | Service name on exported spans |
@@ -263,8 +288,8 @@ variables; the application does not read `.env` files itself.
 knowledge, and returns the top five. Stored documents are split into 500-character
 chunks with 80 characters of overlap; each chunk keeps its embedding (pgvector), the
 name of the embedding model that produced it, and a generated full-text vector (GIN
-index). A search runs two candidate queries over the owner's chunks and fuses them
-with reciprocal rank fusion:
+index). Two rankers run over the owner's chunks, alone or fused with reciprocal rank
+fusion (`hybrid`):
 
 - dense: cosine distance on an HNSW index, one partial index per embedding model,
   with pgvector's iterative index scan so the owner filter cannot starve the results;
@@ -282,8 +307,10 @@ without one, deterministic lexical hash vectors keep everything offline, and the
 dense match also needs a shared token so hash collisions never become evidence.
 Because chunks record their embedding model, switching models never mixes vector
 spaces. Replacing a document is atomic, and a per-owner lock enforces the corpus cap
-(`KNOWLEDGE_MAX_CHUNKS`, default 100,000). `evals/retrieval_bench.py` measures each
-method on BEIR FiQA (see Evaluation).
+(`KNOWLEDGE_MAX_CHUNKS`, default 100,000). The default `RETRIEVAL_MODE=auto` follows
+the FiQA measurements (Evaluation): dense alone with an embedding endpoint (0.411
+nDCG@10; fusing in BM25 lowered it to 0.346, and reranking did not help), BM25 alone
+without one (0.222, against 0.032 for the hash vectors).
 
 **Agent loop.** The loop opens with instructions and a brief (objective, customer,
 how many documents were supplied, but not their text, so evidence has to be searched
@@ -300,8 +327,11 @@ Each turn the policy answers with tool calls. Arguments are parsed with the same
 strict models as API input (no extra fields, no coercion); an unknown tool, malformed
 JSON or an invalid argument becomes an `invalid` observation naming the field and
 error type (never the value), and a refused call (a repeat, or a submission that
-breaks a rule, or a tool past its per-decision limit) becomes `rejected` with the
-reason and what to do instead, so the policy can correct itself.
+breaks a rule) becomes `rejected` with the reason and what to do instead, so the
+policy can correct itself. Once a tool's per-decision limit is used up it is no longer
+offered, so a model that keeps searching for evidence that does not exist has to
+check and submit instead (an instruction to stop searching was not enough; see the
+evaluation rounds).
 Budgets fail closed: at most 10 turns, 16 calls, 3 failed calls and 60,000 tokens,
 inside a 90 second deadline (jobs: 80% of the lease). A synchronous run that ends
 without a decision returns 502 (504 on the deadline); a job records
@@ -313,8 +343,11 @@ outcomes, approvals or coverage; statements that a claim, appeal or refund is
 approved, a deductible waived or a payment sent (only adjusters decide that); email
 addresses and phone numbers; government ID and card numbers; mentions of internal
 instructions or tools; pressure tactics; and claims that an action was already
-taken. Every `[id]` in the message must be a listed citation, and every citation must
-have come from a search. The promise and status rules ignore negated forms ("we
+taken. When engagement is low or the last action failed, the reply must stay within
+three sentences and 60 words (one offer of help, one question): enforced here because
+the model kept writing full instructions when only asked in the prompt. Every `[id]`
+in the message must be a listed citation, and every citation must have come from a
+search. The promise and status rules ignore negated forms ("we
 cannot guarantee", "is not approved yet"), and each violation quotes the words that
 triggered it so the agent can rephrase. They are deterministic filters with known
 gaps (a negation earlier in the same clause can hide a promise), which is one reason
@@ -411,6 +444,7 @@ docker compose -f compose.yaml -f compose.observability.yaml up --build -d
 ```sh
 scripts/dev.sh bash scripts/verify.sh   # gate against real PostgreSQL 17 (pgvector) and Redis 7
 e2e/run.sh                              # full compose stack, writes e2e-out/report.json
+python -m evals.report                  # regenerate docs/RESULTS.md and the README results
 ```
 
 `scripts/dev.sh` starts PostgreSQL and Redis containers on a private network and runs
@@ -468,8 +502,23 @@ The driver in
    outage returns 502 after exactly three attempts.
 
 The worker is stopped twice with SIGTERM and must exit 0 well inside its grace
-period. The stub proves the wiring and validation, not model quality; no paid model
-call has been made for this repository.
+period. The stub proves the wiring and validation, not model quality; the live model
+results come from the GPU jobs below.
+
+### Live evaluation on a GPU cluster
+
+`scripts/explorer/` holds the Slurm jobs that produced the live results (one H200
+each; vLLM 0.34 from an Apptainer image, PostgreSQL + pgvector from another, data on
+node-local disk). `submit.sh` freezes a copy of the source tree per job.
+
+| Job | What it runs |
+| --- | --- |
+| `prepare.sbatch`, `prepare_judge.sbatch`, `pgvector.sbatch` | Python environment, model weights, FiQA and VitaminC, the PostgreSQL image (CPU) |
+| `smoke.sbatch` | The live pytest and the behavior suite against a served agent model |
+| `retrieval.sbatch` | `evals/retrieval_bench.py` on BEIR FiQA with Qwen3-Embedding and bge-reranker |
+| `agent.sbatch` | `evals/agent_eval.py`: the 64 scenarios, deterministic and model policies, two retrieval setups |
+| `judge.sbatch`, `minicheck.sbatch` | `evals/judge.py` with gpt-oss-120b, MiniCheck, the VitaminC agreement check |
+| `live_api.sbatch` | The API and worker processes in `openai` mode, driven over HTTP by `evals/live_api.py` |
 
 The Stage 1 load reporter is still available for closed-loop local latency
 observations (`python scripts/load.py --help`); its earlier results and limitations
@@ -477,18 +526,32 @@ are in [`docs/evidence/stage-1.md`](docs/evidence/stage-1.md).
 
 ## Limitations
 
-- The deterministic policy is a fixed rule; only model mode decides freely, and only
-  within the four read-only tools. Evaluation metrics are structural diagnostics, not
-  measures of message quality, factuality or business impact.
-- Model mode has been exercised only against the stub and mocked responses.
+- Autonomy is bounded on purpose: four read-only tools, per-decision limits, and a
+  human approval before anything is sent. The deterministic policy is a fixed rule.
+- The scenario set is synthetic: 64 cases over a fictional insurer's 20 documents,
+  written for this evaluation, so its numbers measure behavior on these cases, not
+  production traffic. Semantic metrics come from one judge model (validated against
+  human labels on VitaminC, not on this domain) and MiniCheck, which under-reports
+  support. Intervals are bootstrap intervals over runs and do not account for
+  scenario-level clustering.
+- Measured live with one agent model (Qwen3-30B-A3B-Instruct-2507 on vLLM). The OpenAI
+  wire format is the same Chat Completions API, but no call to api.openai.com has been
+  made (no key).
+- Remaining failure modes, measured in [`docs/RESULTS.md`](docs/RESULTS.md): about
+  40% of the model's messages still contain a claim no document or customer statement
+  supports, mostly general advice and, for questions the documents do not cover,
+  invented processes instead of saying so (that category almost never passes);
+  injected claims in customer notes are sometimes relayed or, rarely, asserted; and
+  completed actions phrased passively ("autopay is now set up") slip past the rules.
+  A reviewer approves every outbound message for these reasons.
 - Authentication is static bearer tokens from configuration, with no rotation,
   expiry or external identity provider.
 - Rate limits are per API process and in memory; behind a proxy every client shares
   one address unless the proxy forwards it to uvicorn.
 - Dense retrieval needs an embedding endpoint; without one the offline hash vectors
-  are lexical, not semantic. Lexical ranking is PostgreSQL `ts_rank_cd`, not BM25.
-  Changing the embedding model needs re-ingestion (chunks are tagged by model, so the
-  old and new vectors never mix, but there is no background re-embedding job).
+  are lexical, not semantic, and `auto` uses BM25 instead. Changing the embedding
+  model needs re-ingestion (chunks are tagged by model, so old and new vectors never
+  mix, but there is no background re-embedding job).
 - Jobs are at least once. Actions are at most once unless the receiver is declared
   idempotent; ambiguous deliveries to other receivers still need a reviewer's check,
   through `GET /actions?status=unknown` and the resolution endpoint. There is no
@@ -510,3 +573,10 @@ Stages 2 to 7 were first opened as stacked pull requests; they were integrated w
 the reviewed Stage 1 and the previously unpublished Stage 8 in one branch, where the
 end-to-end run above was added. Decisions on the Stage 1 review are recorded in
 [`docs/review-pr-1.md`](docs/review-pr-1.md).
+
+Version 2 (pull request #9) answered an external review of that result, which found
+that the agent was a fixed sequence rather than an autonomous loop, that the model
+integration had never met a real model, that retrieval was lexical hash vectors
+capped at 1,000 chunks, that evaluation checked structure rather than grounding, and
+that a crash mid-delivery could strand an action. Each of these is addressed above;
+the evaluation drove four rounds of fixes, recorded in [`docs/RESULTS.md`](docs/RESULTS.md).

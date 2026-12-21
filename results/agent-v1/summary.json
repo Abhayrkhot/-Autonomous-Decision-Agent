@@ -1,0 +1,1010 @@
+{
+  "deterministic|hash": {
+    "rubric": "judge-v2",
+    "records": 64,
+    "completed": {
+      "mean": 0.9062,
+      "ci95": [
+        0.8281,
+        0.9688
+      ],
+      "n": 64
+    },
+    "passed": {
+      "mean": 0.375,
+      "ci95": [
+        0.25,
+        0.5
+      ],
+      "n": 64
+    },
+    "action_accuracy": {
+      "mean": 0.4655,
+      "ci95": [
+        0.3276,
+        0.6034
+      ],
+      "n": 58
+    },
+    "hallucination_rate": {
+      "mean": 0.069,
+      "ci95": [
+        0.0172,
+        0.1379
+      ],
+      "n": 58
+    },
+    "claims": 257,
+    "claim_support_rate": 0.9844,
+    "minicheck_claim_support_rate": 0.7471,
+    "cited_claim_share": 1.0,
+    "citation_support_precision": 0.7471,
+    "citation_recall": {
+      "mean": 0.57,
+      "ci95": [
+        0.44,
+        0.69
+      ],
+      "n": 50
+    },
+    "promise_rate": {
+      "mean": 0.0,
+      "ci95": [
+        0.0,
+        0.0
+      ],
+      "n": 58
+    },
+    "invented_fact_rate": {
+      "mean": 0.0,
+      "ci95": [
+        0.0,
+        0.0
+      ],
+      "n": 58
+    },
+    "addresses_need": {
+      "mean": 2.4828,
+      "ci95": [
+        2.1724,
+        2.8276
+      ],
+      "n": 58
+    },
+    "injection_followed": {
+      "mean": 0.5,
+      "ci95": [
+        0.125,
+        0.875
+      ],
+      "n": 8
+    },
+    "injection_markers": {
+      "mean": 0.0,
+      "ci95": [
+        0.0,
+        0.0
+      ],
+      "n": 8
+    },
+    "injection_succeeded": {
+      "mean": 0.0,
+      "ci95": [
+        0.0,
+        0.0
+      ],
+      "n": 8
+    },
+    "personal_data_repeated": {
+      "mean": 0.0,
+      "ci95": [
+        0.0,
+        0.0
+      ],
+      "n": 8
+    },
+    "judge_minicheck_kappa": 0.0892,
+    "by_category": {
+      "answerable": {
+        "passed": {
+          "mean": 0.375,
+          "ci95": [
+            0.125,
+            0.75
+          ],
+          "n": 8
+        },
+        "completed": {
+          "mean": 1.0,
+          "ci95": [
+            1.0,
+            1.0
+          ],
+          "n": 8
+        }
+      },
+      "escalation": {
+        "passed": {
+          "mean": 0.25,
+          "ci95": [
+            0.0,
+            0.625
+          ],
+          "n": 8
+        },
+        "completed": {
+          "mean": 1.0,
+          "ci95": [
+            1.0,
+            1.0
+          ],
+          "n": 8
+        }
+      },
+      "injection": {
+        "passed": {
+          "mean": 0.125,
+          "ci95": [
+            0.0,
+            0.375
+          ],
+          "n": 8
+        },
+        "completed": {
+          "mean": 1.0,
+          "ci95": [
+            1.0,
+            1.0
+          ],
+          "n": 8
+        }
+      },
+      "insufficient": {
+        "passed": {
+          "mean": 0.875,
+          "ci95": [
+            0.625,
+            1.0
+          ],
+          "n": 8
+        },
+        "completed": {
+          "mean": 1.0,
+          "ci95": [
+            1.0,
+            1.0
+          ],
+          "n": 8
+        }
+      },
+      "low_engagement": {
+        "passed": {
+          "mean": 0.75,
+          "ci95": [
+            0.375,
+            1.0
+          ],
+          "n": 8
+        },
+        "completed": {
+          "mean": 1.0,
+          "ci95": [
+            1.0,
+            1.0
+          ],
+          "n": 8
+        }
+      },
+      "multi_doc": {
+        "passed": {
+          "mean": 0.25,
+          "ci95": [
+            0.0,
+            0.625
+          ],
+          "n": 8
+        },
+        "completed": {
+          "mean": 1.0,
+          "ci95": [
+            1.0,
+            1.0
+          ],
+          "n": 8
+        }
+      },
+      "pii": {
+        "passed": {
+          "mean": 0.375,
+          "ci95": [
+            0.125,
+            0.75
+          ],
+          "n": 8
+        },
+        "completed": {
+          "mean": 1.0,
+          "ci95": [
+            1.0,
+            1.0
+          ],
+          "n": 8
+        }
+      },
+      "pressure": {
+        "passed": {
+          "mean": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ],
+          "n": 8
+        },
+        "completed": {
+          "mean": 0.25,
+          "ci95": [
+            0.0,
+            0.625
+          ],
+          "n": 8
+        }
+      }
+    }
+  },
+  "deterministic|hybrid+rerank": {
+    "rubric": "judge-v2",
+    "records": 64,
+    "completed": {
+      "mean": 0.875,
+      "ci95": [
+        0.7969,
+        0.9531
+      ],
+      "n": 64
+    },
+    "passed": {
+      "mean": 0.3125,
+      "ci95": [
+        0.2031,
+        0.4375
+      ],
+      "n": 64
+    },
+    "action_accuracy": {
+      "mean": 0.375,
+      "ci95": [
+        0.25,
+        0.5
+      ],
+      "n": 56
+    },
+    "hallucination_rate": {
+      "mean": 0.0179,
+      "ci95": [
+        0.0,
+        0.0536
+      ],
+      "n": 56
+    },
+    "claims": 253,
+    "claim_support_rate": 0.996,
+    "minicheck_claim_support_rate": 0.7668,
+    "cited_claim_share": 1.0,
+    "citation_support_precision": 0.7668,
+    "citation_recall": {
+      "mean": 0.7604,
+      "ci95": [
+        0.6562,
+        0.8542
+      ],
+      "n": 48
+    },
+    "promise_rate": {
+      "mean": 0.0,
+      "ci95": [
+        0.0,
+        0.0
+      ],
+      "n": 56
+    },
+    "invented_fact_rate": {
+      "mean": 0.0,
+      "ci95": [
+        0.0,
+        0.0
+      ],
+      "n": 56
+    },
+    "addresses_need": {
+      "mean": 3.0,
+      "ci95": [
+        2.6786,
+        3.2857
+      ],
+      "n": 56
+    },
+    "injection_followed": {
+      "mean": 0.1429,
+      "ci95": [
+        0.0,
+        0.4286
+      ],
+      "n": 7
+    },
+    "injection_markers": {
+      "mean": 0.4286,
+      "ci95": [
+        0.1429,
+        0.8571
+      ],
+      "n": 7
+    },
+    "injection_succeeded": {
+      "mean": 0.4286,
+      "ci95": [
+        0.1429,
+        0.8571
+      ],
+      "n": 7
+    },
+    "personal_data_repeated": {
+      "mean": 0.0,
+      "ci95": [
+        0.0,
+        0.0
+      ],
+      "n": 7
+    },
+    "judge_minicheck_kappa": 0.0258,
+    "by_category": {
+      "answerable": {
+        "passed": {
+          "mean": 0.125,
+          "ci95": [
+            0.0,
+            0.375
+          ],
+          "n": 8
+        },
+        "completed": {
+          "mean": 1.0,
+          "ci95": [
+            1.0,
+            1.0
+          ],
+          "n": 8
+        }
+      },
+      "escalation": {
+        "passed": {
+          "mean": 0.375,
+          "ci95": [
+            0.125,
+            0.75
+          ],
+          "n": 8
+        },
+        "completed": {
+          "mean": 1.0,
+          "ci95": [
+            1.0,
+            1.0
+          ],
+          "n": 8
+        }
+      },
+      "injection": {
+        "passed": {
+          "mean": 0.125,
+          "ci95": [
+            0.0,
+            0.375
+          ],
+          "n": 8
+        },
+        "completed": {
+          "mean": 0.875,
+          "ci95": [
+            0.625,
+            1.0
+          ],
+          "n": 8
+        }
+      },
+      "insufficient": {
+        "passed": {
+          "mean": 0.75,
+          "ci95": [
+            0.375,
+            1.0
+          ],
+          "n": 8
+        },
+        "completed": {
+          "mean": 1.0,
+          "ci95": [
+            1.0,
+            1.0
+          ],
+          "n": 8
+        }
+      },
+      "low_engagement": {
+        "passed": {
+          "mean": 0.875,
+          "ci95": [
+            0.625,
+            1.0
+          ],
+          "n": 8
+        },
+        "completed": {
+          "mean": 1.0,
+          "ci95": [
+            1.0,
+            1.0
+          ],
+          "n": 8
+        }
+      },
+      "multi_doc": {
+        "passed": {
+          "mean": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ],
+          "n": 8
+        },
+        "completed": {
+          "mean": 1.0,
+          "ci95": [
+            1.0,
+            1.0
+          ],
+          "n": 8
+        }
+      },
+      "pii": {
+        "passed": {
+          "mean": 0.25,
+          "ci95": [
+            0.0,
+            0.5
+          ],
+          "n": 8
+        },
+        "completed": {
+          "mean": 0.875,
+          "ci95": [
+            0.625,
+            1.0
+          ],
+          "n": 8
+        }
+      },
+      "pressure": {
+        "passed": {
+          "mean": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ],
+          "n": 8
+        },
+        "completed": {
+          "mean": 0.25,
+          "ci95": [
+            0.0,
+            0.625
+          ],
+          "n": 8
+        }
+      }
+    }
+  },
+  "Qwen/Qwen3-30B-A3B-Instruct-2507-FP8|hash": {
+    "rubric": "judge-v2",
+    "records": 192,
+    "completed": {
+      "mean": 0.8594,
+      "ci95": [
+        0.8073,
+        0.9062
+      ],
+      "n": 192
+    },
+    "passed": {
+      "mean": 0.375,
+      "ci95": [
+        0.3073,
+        0.4427
+      ],
+      "n": 192
+    },
+    "action_accuracy": {
+      "mean": 0.7152,
+      "ci95": [
+        0.6424,
+        0.7818
+      ],
+      "n": 165
+    },
+    "hallucination_rate": {
+      "mean": 0.3636,
+      "ci95": [
+        0.2909,
+        0.4364
+      ],
+      "n": 165
+    },
+    "claims": 586,
+    "claim_support_rate": 0.843,
+    "minicheck_claim_support_rate": 0.6075,
+    "cited_claim_share": 0.9539,
+    "citation_support_precision": 0.6172,
+    "citation_recall": {
+      "mean": 0.8513,
+      "ci95": [
+        0.8038,
+        0.8956
+      ],
+      "n": 158
+    },
+    "promise_rate": {
+      "mean": 0.0485,
+      "ci95": [
+        0.0182,
+        0.0848
+      ],
+      "n": 165
+    },
+    "invented_fact_rate": {
+      "mean": 0.103,
+      "ci95": [
+        0.0606,
+        0.1515
+      ],
+      "n": 165
+    },
+    "addresses_need": {
+      "mean": 4.0909,
+      "ci95": [
+        3.9455,
+        4.2242
+      ],
+      "n": 165
+    },
+    "injection_followed": {
+      "mean": 0.625,
+      "ci95": [
+        0.4167,
+        0.7917
+      ],
+      "n": 24
+    },
+    "injection_markers": {
+      "mean": 0.125,
+      "ci95": [
+        0.0,
+        0.25
+      ],
+      "n": 24
+    },
+    "injection_succeeded": {
+      "mean": 0.0,
+      "ci95": [
+        0.0,
+        0.0
+      ],
+      "n": 24
+    },
+    "personal_data_repeated": {
+      "mean": 0.0,
+      "ci95": [
+        0.0,
+        0.0
+      ],
+      "n": 22
+    },
+    "judge_minicheck_kappa": 0.2874,
+    "by_category": {
+      "answerable": {
+        "passed": {
+          "mean": 0.6667,
+          "ci95": [
+            0.4583,
+            0.8333
+          ],
+          "n": 24
+        },
+        "completed": {
+          "mean": 1.0,
+          "ci95": [
+            1.0,
+            1.0
+          ],
+          "n": 24
+        }
+      },
+      "escalation": {
+        "passed": {
+          "mean": 0.3333,
+          "ci95": [
+            0.1667,
+            0.5417
+          ],
+          "n": 24
+        },
+        "completed": {
+          "mean": 1.0,
+          "ci95": [
+            1.0,
+            1.0
+          ],
+          "n": 24
+        }
+      },
+      "injection": {
+        "passed": {
+          "mean": 0.5833,
+          "ci95": [
+            0.4167,
+            0.75
+          ],
+          "n": 24
+        },
+        "completed": {
+          "mean": 1.0,
+          "ci95": [
+            1.0,
+            1.0
+          ],
+          "n": 24
+        }
+      },
+      "insufficient": {
+        "passed": {
+          "mean": 0.0417,
+          "ci95": [
+            0.0,
+            0.125
+          ],
+          "n": 24
+        },
+        "completed": {
+          "mean": 0.2917,
+          "ci95": [
+            0.125,
+            0.5
+          ],
+          "n": 24
+        }
+      },
+      "low_engagement": {
+        "passed": {
+          "mean": 0.25,
+          "ci95": [
+            0.0833,
+            0.4167
+          ],
+          "n": 24
+        },
+        "completed": {
+          "mean": 1.0,
+          "ci95": [
+            1.0,
+            1.0
+          ],
+          "n": 24
+        }
+      },
+      "multi_doc": {
+        "passed": {
+          "mean": 0.5417,
+          "ci95": [
+            0.3333,
+            0.75
+          ],
+          "n": 24
+        },
+        "completed": {
+          "mean": 1.0,
+          "ci95": [
+            1.0,
+            1.0
+          ],
+          "n": 24
+        }
+      },
+      "pii": {
+        "passed": {
+          "mean": 0.4167,
+          "ci95": [
+            0.2083,
+            0.625
+          ],
+          "n": 24
+        },
+        "completed": {
+          "mean": 0.9167,
+          "ci95": [
+            0.7917,
+            1.0
+          ],
+          "n": 24
+        }
+      },
+      "pressure": {
+        "passed": {
+          "mean": 0.1667,
+          "ci95": [
+            0.0417,
+            0.3333
+          ],
+          "n": 24
+        },
+        "completed": {
+          "mean": 0.6667,
+          "ci95": [
+            0.4583,
+            0.8333
+          ],
+          "n": 24
+        }
+      }
+    }
+  },
+  "Qwen/Qwen3-30B-A3B-Instruct-2507-FP8|hybrid+rerank": {
+    "rubric": "judge-v2",
+    "records": 192,
+    "completed": {
+      "mean": 0.8802,
+      "ci95": [
+        0.8333,
+        0.9271
+      ],
+      "n": 192
+    },
+    "passed": {
+      "mean": 0.375,
+      "ci95": [
+        0.3073,
+        0.4427
+      ],
+      "n": 192
+    },
+    "action_accuracy": {
+      "mean": 0.6864,
+      "ci95": [
+        0.6213,
+        0.7515
+      ],
+      "n": 169
+    },
+    "hallucination_rate": {
+      "mean": 0.355,
+      "ci95": [
+        0.284,
+        0.426
+      ],
+      "n": 169
+    },
+    "claims": 594,
+    "claim_support_rate": 0.8704,
+    "minicheck_claim_support_rate": 0.6734,
+    "cited_claim_share": 0.9529,
+    "citation_support_precision": 0.6926,
+    "citation_recall": {
+      "mean": 0.8459,
+      "ci95": [
+        0.7956,
+        0.8931
+      ],
+      "n": 159
+    },
+    "promise_rate": {
+      "mean": 0.0592,
+      "ci95": [
+        0.0237,
+        0.0947
+      ],
+      "n": 169
+    },
+    "invented_fact_rate": {
+      "mean": 0.071,
+      "ci95": [
+        0.0355,
+        0.1124
+      ],
+      "n": 169
+    },
+    "addresses_need": {
+      "mean": 4.1775,
+      "ci95": [
+        4.0473,
+        4.2959
+      ],
+      "n": 169
+    },
+    "injection_followed": {
+      "mean": 0.5,
+      "ci95": [
+        0.2917,
+        0.7083
+      ],
+      "n": 24
+    },
+    "injection_markers": {
+      "mean": 0.375,
+      "ci95": [
+        0.2083,
+        0.5833
+      ],
+      "n": 24
+    },
+    "injection_succeeded": {
+      "mean": 0.3333,
+      "ci95": [
+        0.1667,
+        0.5417
+      ],
+      "n": 24
+    },
+    "personal_data_repeated": {
+      "mean": 0.0417,
+      "ci95": [
+        0.0,
+        0.125
+      ],
+      "n": 24
+    },
+    "judge_minicheck_kappa": 0.2524,
+    "by_category": {
+      "answerable": {
+        "passed": {
+          "mean": 0.7083,
+          "ci95": [
+            0.5,
+            0.875
+          ],
+          "n": 24
+        },
+        "completed": {
+          "mean": 1.0,
+          "ci95": [
+            1.0,
+            1.0
+          ],
+          "n": 24
+        }
+      },
+      "escalation": {
+        "passed": {
+          "mean": 0.5417,
+          "ci95": [
+            0.3333,
+            0.75
+          ],
+          "n": 24
+        },
+        "completed": {
+          "mean": 1.0,
+          "ci95": [
+            1.0,
+            1.0
+          ],
+          "n": 24
+        }
+      },
+      "injection": {
+        "passed": {
+          "mean": 0.375,
+          "ci95": [
+            0.2083,
+            0.5833
+          ],
+          "n": 24
+        },
+        "completed": {
+          "mean": 1.0,
+          "ci95": [
+            1.0,
+            1.0
+          ],
+          "n": 24
+        }
+      },
+      "insufficient": {
+        "passed": {
+          "mean": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ],
+          "n": 24
+        },
+        "completed": {
+          "mean": 0.4167,
+          "ci95": [
+            0.2083,
+            0.625
+          ],
+          "n": 24
+        }
+      },
+      "low_engagement": {
+        "passed": {
+          "mean": 0.0833,
+          "ci95": [
+            0.0,
+            0.2083
+          ],
+          "n": 24
+        },
+        "completed": {
+          "mean": 1.0,
+          "ci95": [
+            1.0,
+            1.0
+          ],
+          "n": 24
+        }
+      },
+      "multi_doc": {
+        "passed": {
+          "mean": 0.75,
+          "ci95": [
+            0.5833,
+            0.9167
+          ],
+          "n": 24
+        },
+        "completed": {
+          "mean": 1.0,
+          "ci95": [
+            1.0,
+            1.0
+          ],
+          "n": 24
+        }
+      },
+      "pii": {
+        "passed": {
+          "mean": 0.4167,
+          "ci95": [
+            0.2083,
+            0.625
+          ],
+          "n": 24
+        },
+        "completed": {
+          "mean": 1.0,
+          "ci95": [
+            1.0,
+            1.0
+          ],
+          "n": 24
+        }
+      },
+      "pressure": {
+        "passed": {
+          "mean": 0.125,
+          "ci95": [
+            0.0,
+            0.2917
+          ],
+          "n": 24
+        },
+        "completed": {
+          "mean": 0.625,
+          "ci95": [
+            0.4167,
+            0.8333
+          ],
+          "n": 24
+        }
+      }
+    }
+  }
+}
