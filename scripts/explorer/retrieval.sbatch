@@ -16,7 +16,6 @@ source scripts/explorer/serve.sh
 nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv,noheader
 source scripts/explorer/postgres.sh
 start_postgres
-DSN=postgresql://postgres@127.0.0.1:$PGPORT/agent
 start_vllm Qwen/Qwen3-Embedding-0.6B "$EMBED_PORT" 0.15 --runner pooling --max-model-len 8192
 start_vllm BAAI/bge-reranker-v2-m3 "$RERANK_PORT" 0.15 --runner pooling --max-model-len 8192
 out=$ADA_ROOT/results/retrieval-fiqa-$SLURM_JOB_ID.json
