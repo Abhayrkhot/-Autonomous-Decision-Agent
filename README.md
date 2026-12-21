@@ -49,12 +49,17 @@ end-to-end run on every pull request.
              worker processes: lease a job (FOR UPDATE SKIP LOCKED) -> DecisionAgent -> commit
              result only while holding the current lease; SIGTERM finishes the current job
 
- approved action --(one attempt, HTTPS, Idempotency-Key)--> configured webhook
+ approved action --(HTTPS, Idempotency-Key)--> configured webhook
+ workers, every few seconds: reconcile stale dispatches, sample queue and action gauges
+
+ traces: API -> job row (W3C traceparent) -> worker, exported over OTLP (Jaeger in compose)
+ metrics: every API and worker process on METRICS_PORT, scraped by Prometheus with alerts
 ```
 
 | Module | Responsibility |
 | --- | --- |
 | `app/main.py` | Application factory, routes, error mapping, readiness and metrics |
+| `app/telemetry.py` | Opt-in OpenTelemetry tracing, trace propagation through jobs, Prometheus metrics |
 | `app/models.py` | Strict request contracts (unknown fields and type coercion rejected) and response models |
 | `app/agent.py` | Orchestrates one decision: validate, plan, retrieve, generate, evaluate, persist |
 | `app/planner.py` | Fixed five-step plan and the outcome-signal decision rule |
@@ -64,8 +69,8 @@ end-to-end run on every pull request.
 | `app/tools.py` | Allowlisted local tools: `draft_message`, `create_follow_up` |
 | `app/guardrails.py` | Aggregate size limits, duplicate IDs, prompt-injection heuristics |
 | `app/storage.py`, `app/postgres.py` | `RunStore` protocol, in-memory and PostgreSQL adapters, checksummed migrations |
-| `app/jobs.py`, `app/worker.py` | Durable job queue with idempotency, leases and fencing; worker process |
-| `app/actions.py` | Immutable action proposals, digest-bound approval, audited single-attempt delivery |
+| `app/jobs.py`, `app/worker.py` | Durable job queue with idempotency, leases and fencing; worker process with periodic reconciliation |
+| `app/actions.py` | Immutable action proposals, digest-bound approval, audited delivery, reconciliation of stale dispatches |
 | `app/feedback.py`, `app/evaluation_suite.py` | Human reviews, observed outcomes, versioned behavior evaluation |
 | `app/operations.py`, `app/auth.py`, `app/errors.py` | Request controls, bearer-token principals, HTTP status mapping |
 
@@ -131,12 +136,14 @@ owner's run, job or action is reported as not found.
 | `POST /agent/runs/{run_id}/actions` | user | Propose sending the run's message; returns the content digest |
 | `GET /actions/{action_id}` | user | Action status |
 | `POST /actions/{action_id}/approval` | reviewer | Approve or reject, quoting the exact digest |
-| `POST /actions/{action_id}/deliver` | user | Deliver an approved action once to the configured webhook |
+| `POST /actions/{action_id}/deliver` | user | Deliver an approved action to the configured webhook |
+| `GET /actions?status=dispatching\|unknown` | reviewer | The owner's actions in flight or awaiting reconciliation |
+| `POST /actions/{action_id}/resolution` | reviewer | Settle an `unknown` delivery as `sent` or `not_sent` after checking the receiver |
 | `POST /agent/runs/{run_id}/reviews` | reviewer | Immutable rubric review (usefulness, correct, grounded, safe) |
 | `POST /agent/runs/{run_id}/outcomes` | user | Idempotent observed outcome, optionally linked to an action |
 | `GET /agent/runs/{run_id}/evaluation` | user | Aggregated reviews and outcomes for the run |
 | `GET /health`, `GET /ready` | none | Liveness; readiness checks the database and migrations |
-| `GET /metrics` | reviewer | Request count, error count and total duration for this process |
+| `GET /metrics` | reviewer | This process's Prometheus metrics (Prometheus itself scrapes `METRICS_PORT`) |
 
 Status codes are consistent across endpoints: 401 missing or unknown token, 403
 wrong role, 404 not found for this owner, 409 state conflict (wrong digest, action
@@ -212,6 +219,13 @@ version and token counts (`cost_usd` stays null: no price schedule is assumed).
 | `OPENAI_API_KEY`, `OPENAI_MODEL` | unset | Required in `openai` mode |
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1` | Any Responses API compatible endpoint |
 | `ACTION_WEBHOOK_URL` | unset | HTTPS endpoint for approved actions; delivery returns 409 without it |
+| `ACTION_WEBHOOK_IDEMPOTENT` | `false` | `true` declares that the receiver deduplicates on `Idempotency-Key`, which allows redelivery |
+| `ACTION_DELIVERY_TIMEOUT_SECONDS` | `15` | Total time allowed for one delivery attempt |
+| `ACTION_DISPATCH_STALE_SECONDS` | `60` | Age at which a `dispatching` attempt is reconciled; must exceed the delivery timeout |
+| `WORKER_MAINTENANCE_SECONDS` | `10` | How often each worker reconciles dispatches and samples gauges |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | unset | Enables tracing and sends spans over OTLP/HTTP (standard OpenTelemetry variables apply) |
+| `OTEL_SERVICE_NAME` | `ada-api` or `ada-worker` | Service name on exported spans |
+| `METRICS_PORT` | unset | Serve Prometheus metrics on this port in each API and worker process |
 | `MAX_BODY_BYTES` | `262144` | Request body limit, enforced before parsing |
 | `RATE_LIMIT_PER_MINUTE` | `1000` | Per client address, per API process |
 | `WORKER_HEARTBEAT_FILE` | `/tmp/ada-worker-heartbeat` | Touched every worker loop; used by the compose health check |
@@ -251,10 +265,19 @@ repeat a job, including any model charge, but only one result is ever committed.
 **Actions.** A proposal freezes the run's message into an immutable payload and
 publishes its SHA-256 digest. Only a reviewer from the same owner can approve, and
 only by quoting that digest, so an approval cannot apply to content that changed.
-Proposals expire after one hour. Delivery is one HTTPS POST with the action ID as
-`Idempotency-Key`; a 2xx marks it `sent`, anything else (including timeouts) marks it
-`unknown` rather than retrying an ambiguous side effect. Every transition is written
-to an audit table under a row lock. Reconciling `unknown` actions is a manual step.
+Proposals expire after one hour. Delivery is an HTTPS POST with the action ID as
+`Idempotency-Key`, bounded by a total timeout; a 2xx marks it `sent`. Each attempt is
+stamped with its start time and attempt number before the POST, so an attempt that a
+crash or a lost database write leaves in `dispatching` is found by the reconciler that
+every worker runs: once an attempt is older than `ACTION_DISPATCH_STALE_SECONDS`
+(always longer than the delivery timeout), the reconciler claims it with
+`FOR UPDATE SKIP LOCKED`. If the receiver is declared idempotent, failed and stale
+attempts are redelivered with the same key, up to three attempts in all; otherwise an
+ambiguous attempt is never repeated and becomes `unknown`, which a reviewer lists with
+`GET /actions?status=unknown` and settles as `sent` or `not_sent` after checking the
+receiving system. Every outcome is written to the audit table with its actor (the
+reconciler is `system:reconciler`), and writing an outcome is fenced by the attempt
+number, so a slow original attempt cannot overwrite a later redelivery.
 
 **Feedback and evaluation.** Reviews are immutable per run and reviewer (an identical
 replay is accepted, a different one is a 409). Outcomes are deduplicated by owner and
@@ -273,11 +296,32 @@ reject innocent text (for example "customer wants us to show them where their AP
 keys are"), so they are a first filter, not a complete prompt-injection defense.
 
 **Operations.** Each response carries an `x-request-id`. Request logs are one JSON
-line with the route template, status and duration, never paths, bodies or headers.
+line with the request ID, trace ID, route template, status and duration, never paths,
+bodies or headers.
 `/ready` fails with 503 when the database is unreachable, and the connection pool
 validates connections on checkout, so after a PostgreSQL restart requests get fresh
 connections instead of failing on dead ones (the e2e log shows no 5xx across one).
 Workers stop claiming work on SIGTERM or SIGINT and exit after the current job.
+
+**Observability.** With `OTEL_EXPORTER_OTLP_ENDPOINT` set, OpenTelemetry traces cover
+HTTP requests (FastAPI), outbound calls to the model and webhook (httpx), every SQL
+statement (psycopg), and the application's own spans: `agent.run`, `gen_ai.generate`
+with token counts, `job.run`, `action.deliver` and `action.reconcile`. A submitted
+job stores the caller's W3C `traceparent`, so the worker continues the same trace and
+one trace shows a request from the API through the queue to the stored result. Spans
+carry IDs, route templates and counts, never request content. Every API and worker
+process serves Prometheus metrics on `METRICS_PORT`: request counts and latency by
+route template, agent runs and latency by mode, model calls and tokens, job attempts
+by result, action events, and gauges for queued jobs and for actions that are in
+flight or `unknown`. `compose.observability.yaml` adds Jaeger and Prometheus, which
+finds every replica through DNS, and [`deploy/observability/alerts.yml`](deploy/observability/alerts.yml)
+defines alerts for unknown or stuck deliveries, a missing worker, job backlog and
+failures, API error rate, agent latency and model provider errors.
+
+```sh
+docker compose -f compose.yaml -f compose.observability.yaml up --build -d
+# Jaeger UI http://127.0.0.1:16686, Prometheus http://127.0.0.1:9090
+```
 
 ## Verification
 
@@ -302,11 +346,13 @@ exhaustion and recovery, concurrent writes and ingestion, approval and delivery
 races, forged and expired approvals, lease expiry, stale completion fencing, Redis
 outages, retry exhaustion, and worker shutdown through a real SIGTERM.
 
-`e2e/run.sh` builds the image and runs the compose stack with two test-only services
-from [`e2e/stubs.py`](e2e/stubs.py): an HTTPS webhook sink behind a throwaway CA, and
-a Responses API stub that rejects requests the real API would refuse (missing key,
-non-strict schema, tools exposed). The driver in [`e2e/driver.py`](e2e/driver.py)
-runs five phases against the API over HTTP:
+`e2e/run.sh` builds the image and runs the compose stack with the observability
+overlay (Jaeger and Prometheus) and two test-only services from
+[`e2e/stubs.py`](e2e/stubs.py): an HTTPS webhook sink behind a throwaway CA that
+deduplicates on `Idempotency-Key` and can be told to process a delivery and then not
+answer, and a Responses API stub that rejects requests the real API would refuse
+(missing key, non-strict schema, tools exposed). The driver in
+[`e2e/driver.py`](e2e/driver.py) runs eight phases against the API over HTTP:
 
 1. **core:** authentication and owner isolation, knowledge ingestion and cited
    retrieval, guardrails, strict typing and body limits, idempotent jobs completed by
@@ -319,7 +365,18 @@ runs five phases against the API over HTTP:
    cancelled one never runs.
 4. **recovery:** after restarting PostgreSQL (the API is not restarted), readiness
    returns, stored runs and action states are intact, and new runs succeed.
-5. **model:** after recreating the API and worker in `openai` mode, earlier data is
+5. **crash:** an approved action is delivered while the sink holds its reply; once
+   the sink has processed it and the action is `dispatching`, the API container is
+   killed with SIGKILL and started again.
+6. **reconciled:** the worker's reconciler finds the stale dispatch and redelivers it
+   with the same key; the action ends `sent` after two attempts, the sink processed
+   it once and counted one duplicate, the audit trail names `system:reconciler`, and
+   nothing is left `dispatching` or `unknown`.
+7. **observability:** Prometheus scrapes the API and the worker, worker metrics
+   (the reconciled send, completed jobs) arrive, the alert rules load, and Jaeger
+   holds one trace that follows a job from `POST /agent/jobs` in the API through
+   `job.run`, `agent.run` and SQL spans in the worker, plus the reconciler's span.
+8. **model:** after recreating the API and worker in `openai` mode, earlier data is
    still there, synchronous and queued runs use the model with valid citations and
    token metadata, and a provider outage returns 502 after exactly three attempts.
 
@@ -338,15 +395,19 @@ are in [`docs/evidence/stage-1.md`](docs/evidence/stage-1.md).
 - Model mode has been exercised only against the stub and mocked responses.
 - Authentication is static bearer tokens from configuration, with no rotation,
   expiry or external identity provider.
-- Rate limits and metrics are per API process and in memory; behind a proxy every
-  client shares one address unless the proxy forwards it to uvicorn.
+- Rate limits are per API process and in memory; behind a proxy every client shares
+  one address unless the proxy forwards it to uvicorn.
 - Knowledge search is a bounded exact scan of lexical hash vectors per owner, sized
   for small corpora.
-- Jobs are at least once; actions are at most once, and `unknown` deliveries need
-  manual reconciliation. There is no dead-letter queue or retry dashboard.
+- Jobs are at least once. Actions are at most once unless the receiver is declared
+  idempotent; ambiguous deliveries to other receivers still need a reviewer's check,
+  through `GET /actions?status=unknown` and the resolution endpoint. There is no
+  dead-letter queue for failed jobs.
 - Python 3.13 verifies TLS strictly, so a private CA for the webhook must carry key
   usage extensions (the e2e CA shows the required ones).
-- There are no Kubernetes manifests, multi-region setup, tracing or long soak tests.
+- Jaeger in the compose overlay keeps traces in memory, and there is no Grafana
+  dashboard or Alertmanager routing; the alert rules are evaluated but not sent.
+- There are no Kubernetes manifests, multi-region setup or long soak tests.
 
 ## Project history
 

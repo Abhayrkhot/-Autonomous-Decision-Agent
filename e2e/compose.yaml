@@ -1,4 +1,5 @@
-# Overlay for e2e/run.sh: test-only webhook sink, Responses API stub and driver.
+# Overlay for e2e/run.sh (on top of compose.observability.yaml): test-only webhook
+# sink, Responses API stub and driver.
 x-e2e-image: &e2e-image
   image: autonomous-decision-agent:local
   read_only: true
@@ -12,6 +13,11 @@ services:
     depends_on:
       webhook: {condition: service_healthy}
       model-stub: {condition: service_healthy}
+  worker:
+    # The reconciler redelivers to the HTTPS sink, so the worker trusts the e2e CA too.
+    environment:
+      SSL_CERT_FILE: /certs/ca.pem
+    volumes: ['${E2E_OUT}/certs/ca.pem:/certs/ca.pem:ro']
   webhook:
     <<: *e2e-image
     command: [python, /e2e/stubs.py, webhook, --cert, /certs/webhook.pem, --key, /certs/webhook.key]

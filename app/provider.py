@@ -10,6 +10,7 @@ import httpx
 from pydantic import Field, StrictInt, StringConstraints, ValidationError
 
 from app.models import AgentRequest, ResponseModel, RetrievedDocument
+from app.telemetry import PROVIDER_REQUESTS, PROVIDER_TOKENS, tracer
 
 Text = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)
@@ -91,11 +92,25 @@ class OpenAIProvider:
     async def generate(
         self, request: AgentRequest, retrieved: list[RetrievedDocument]
     ) -> tuple[GeneratedDecision, GenerationMetadata]:
-        try:
-            async with asyncio.timeout(self.deadline), self.slots:
-                return await self._generate(request, retrieved)
-        except (TimeoutError, httpx.HTTPError) as exc:
-            raise ProviderError("Model provider unavailable") from exc
+        with tracer.start_as_current_span("gen_ai.generate") as span:
+            span.set_attribute("gen_ai.request.model", self.model)
+            try:
+                async with asyncio.timeout(self.deadline), self.slots:
+                    decision, metadata = await self._generate(request, retrieved)
+            except (TimeoutError, httpx.HTTPError) as exc:
+                PROVIDER_REQUESTS.labels("error").inc()
+                raise ProviderError("Model provider unavailable") from exc
+            except ProviderError:
+                PROVIDER_REQUESTS.labels("error").inc()
+                raise
+            PROVIDER_REQUESTS.labels("ok").inc()
+            for kind, count in (
+                ("input", metadata.input_tokens),
+                ("output", metadata.output_tokens),
+            ):
+                PROVIDER_TOKENS.labels(kind).inc(count)
+                span.set_attribute(f"gen_ai.usage.{kind}_tokens", count)
+            return decision, metadata
 
     async def _generate(
         self, request: AgentRequest, retrieved: list[RetrievedDocument]

@@ -1,6 +1,10 @@
 """Test-only services for e2e/run.sh. Never used by the application itself.
 
-webhook: HTTPS sink on :8443. POST /receive records a delivery; GET /received lists them.
+webhook: HTTPS sink on :8443 that deduplicates on Idempotency-Key, like a receiver that
+         is safe to redeliver to. POST /receive processes a delivery once per key;
+         GET /received lists processed deliveries, GET /stats counts them per key.
+         POST /control {"hang_next": seconds} makes the next delivery be processed and
+         then not answered for that long, to simulate a crash mid-dispatch.
 model:   Responses API stub on :8080. POST /v1/responses returns a structured decision;
          GET /requests lists what it was sent. It applies the same request checks the
          application relies on (auth, store=false, strict json_schema, no tools).
@@ -10,11 +14,14 @@ import argparse
 import json
 import ssl
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 API_KEY = "e2e-model-key"
 STRICT_KEYWORDS = {"type", "properties", "required", "additionalProperties", "items"}
 RECORDS: list[dict] = []
+PER_KEY: dict[str, dict[str, int]] = {}
+CONTROL = {"hang_next": 0.0}
 LOCK = threading.Lock()
 
 
@@ -64,21 +71,31 @@ class Handler(BaseHTTPRequestHandler):
         if self.path in ("/received", "/requests"):
             with LOCK:
                 return self.reply(200, list(RECORDS))
+        if self.path == "/stats":
+            with LOCK:
+                return self.reply(200, {"per_key": PER_KEY})
         if self.path == "/health":
             return self.reply(200, {"status": "ok"})
         self.reply(404, {"detail": "not found"})
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
-        if self.mode == "webhook" and self.path == "/receive":
+        if self.mode == "webhook" and self.path == "/control":
             with LOCK:
-                RECORDS.append(
-                    {
-                        "idempotency_key": self.headers.get("Idempotency-Key"),
-                        "body": body,
-                    }
-                )
-            return self.reply(200, {"received": True})
+                CONTROL["hang_next"] = float(body["hang_next"])
+            return self.reply(200, CONTROL)
+        if self.mode == "webhook" and self.path == "/receive":
+            key = self.headers.get("Idempotency-Key")
+            with LOCK:
+                counts = PER_KEY.setdefault(key, {"processed": 0, "duplicates": 0})
+                duplicate = counts["processed"] > 0
+                counts["duplicates" if duplicate else "processed"] += 1
+                if not duplicate:
+                    RECORDS.append({"idempotency_key": key, "body": body})
+                hang, CONTROL["hang_next"] = CONTROL["hang_next"], 0.0
+            if hang:
+                time.sleep(hang)  # Processed, but the sender never hears back in time.
+            return self.reply(200, {"received": True, "duplicate": duplicate})
         if self.mode == "model" and self.path == "/v1/responses":
             return self.model(body)
         self.reply(404, {"detail": "not found"})

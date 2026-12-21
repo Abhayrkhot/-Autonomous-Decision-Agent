@@ -1,4 +1,8 @@
-"""Durable job queue with lease fencing. Redis notifications are an optimization."""
+"""Durable job queue with lease fencing. Redis notifications are an optimization.
+
+The submitter's W3C trace context is stored with the job, so the worker that runs it
+continues the same trace and one trace shows the request from API to result.
+"""
 
 import asyncio
 import hashlib
@@ -20,6 +24,12 @@ from app.models import AgentRequest, ResponseModel
 from app.postgres import PostgresRunStore
 from app.provider import DecisionProvider
 from app.storage import InMemoryRunStore, RunRecord
+from app.telemetry import (
+    JOBS_FINISHED,
+    extract_context,
+    inject_context,
+    tracer,
+)
 
 
 class JobError(ValueError):
@@ -96,6 +106,8 @@ class JobService:
         if not key.strip() or len(key) > 200:
             raise InvalidJob("Invalid idempotency key")
         payload = request.model_dump(mode="json")
+        carrier = inject_context()
+        trace = Jsonb(carrier) if carrier else None
         digest = hashlib.sha256(
             json.dumps(payload, sort_keys=True).encode()
         ).hexdigest()
@@ -122,8 +134,8 @@ class JobService:
             if (await cur.fetchone())["count"] >= self.capacity:
                 raise QueueFull("Too many pending jobs")
             await cur.execute(
-                "INSERT INTO jobs(job_id,owner_id,idempotency_key,request,digest,status) VALUES (%s,%s,%s,%s,%s,'queued') RETURNING *",
-                (uuid4(), owner, key, Jsonb(payload), digest),
+                "INSERT INTO jobs(job_id,owner_id,idempotency_key,request,digest,status,trace_context) VALUES (%s,%s,%s,%s,%s,'queued',%s) RETURNING *",
+                (uuid4(), owner, key, Jsonb(payload), digest, trace),
             )
             result = public(await cur.fetchone())
         await self.notify()
@@ -195,6 +207,7 @@ class JobService:
             )
             if cursor.rowcount != 1:
                 raise JobError("Job lease lost")
+            JOBS_FINISHED.labels(status).inc()
             if record:
                 record = record.model_copy(deep=True)
                 record.response.run_id = job["job_id"]
@@ -213,22 +226,28 @@ class JobService:
         job = await self.claim()
         if job is None:
             return False
-        record = None
-        try:
-            request = AgentRequest.model_validate(job["request"])
-            async with asyncio.timeout(min(45, self.lease_seconds * 0.8)):
-                response = await DecisionAgent(
-                    InMemoryRunStore(),
-                    provider=provider,
-                    knowledge=PostgresKnowledge(self.store),
-                ).run(request, job["owner_id"])
-            record = RunRecord(
-                owner_id=job["owner_id"], request=request, response=response
-            )
-        except Exception:
-            pass  # Persist a stable error code; never leak provider/customer details.
-        try:
-            await self.finish(job, record)
-        except JobError:
-            pass  # Another worker/cancellation fenced this attempt.
+        with tracer.start_as_current_span(
+            "job.run", context=extract_context(job["trace_context"])
+        ) as span:
+            span.set_attribute("ada.job_id", str(job["job_id"]))
+            span.set_attribute("ada.job_attempt", job["attempts"])
+            record = None
+            try:
+                request = AgentRequest.model_validate(job["request"])
+                async with asyncio.timeout(min(45, self.lease_seconds * 0.8)):
+                    response = await DecisionAgent(
+                        InMemoryRunStore(),
+                        provider=provider,
+                        knowledge=PostgresKnowledge(self.store),
+                    ).run(request, job["owner_id"])
+                record = RunRecord(
+                    owner_id=job["owner_id"], request=request, response=response
+                )
+            except Exception as exc:
+                # Persist a stable error code; never leak provider/customer details.
+                span.set_attribute("error.type", type(exc).__name__)
+            try:
+                await self.finish(job, record)
+            except JobError:
+                span.set_attribute("ada.job_fenced", True)  # Another worker won.
         return True

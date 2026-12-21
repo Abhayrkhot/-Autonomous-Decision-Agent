@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # End-to-end run of the compose stack: real PostgreSQL, Redis, API and worker containers,
-# plus a test-only HTTPS webhook sink and Responses API stub. Needs Docker Compose v2,
-# openssl and python3 on the host. Writes e2e-out/report.json and leaves nothing running.
+# Jaeger and Prometheus, plus a test-only HTTPS webhook sink and Responses API stub.
+# Needs Docker Compose v2, openssl and python3 on the host. Writes e2e-out/report.json
+# and leaves nothing running.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out=$PWD/e2e-out
@@ -30,10 +31,12 @@ API_TOKENS_JSON=$(printf '{"%s":{"owner_id":"acme","actor":"alice","role":"user"
 POSTGRES_PASSWORD=$(openssl rand -hex 16)
 export E2E_OUT=$out E2E_UID=$(id -u) E2E_GID=$(id -g)
 export E2E_USER_TOKEN E2E_REVIEWER_TOKEN E2E_OTHER_TOKEN API_TOKENS_JSON POSTGRES_PASSWORD
-export ACTION_WEBHOOK_URL=https://webhook:8443/receive
-export API_PORT=${API_PORT:-18765}
+export ACTION_WEBHOOK_URL=https://webhook:8443/receive ACTION_WEBHOOK_IDEMPOTENT=true
+# Short timings so a crashed dispatch is reconciled within seconds, not a minute.
+export ACTION_DELIVERY_TIMEOUT_SECONDS=10 ACTION_DISPATCH_STALE_SECONDS=15 WORKER_MAINTENANCE_SECONDS=2
+export API_PORT=${API_PORT:-18765} JAEGER_PORT=${JAEGER_PORT:-18686} PROMETHEUS_PORT=${PROMETHEUS_PORT:-19090}
 
-compose() { docker compose -p ada-e2e -f compose.yaml -f e2e/compose.yaml "$@"; }
+compose() { docker compose -p ada-e2e -f compose.yaml -f compose.observability.yaml -f e2e/compose.yaml "$@"; }
 cleanup() {
   compose logs --no-color >"$out/compose.log" 2>&1 || true
   compose down -v --remove-orphans >/dev/null 2>&1 || true
@@ -61,7 +64,7 @@ PY
 
 started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 compose build -q
-compose up -d --wait postgres redis webhook model-stub migrate api worker
+compose up -d --wait postgres redis webhook model-stub jaeger prometheus migrate api worker
 drive core
 stop_worker
 drive queued
@@ -70,6 +73,12 @@ drive drain
 compose restart postgres >/dev/null
 compose up -d --wait postgres >/dev/null
 drive recovery
+drive crash
+compose kill -s SIGKILL api >/dev/null
+echo "api killed with SIGKILL while its webhook call was in flight"
+compose up -d --wait api >/dev/null
+drive reconciled
+drive observability
 compose logs --no-color api worker >"$out/deterministic-mode.log" 2>&1
 AGENT_MODE=openai OPENAI_API_KEY=e2e-model-key OPENAI_MODEL=e2e-stub \
   OPENAI_BASE_URL=http://model-stub:8080/v1 compose up -d --wait --no-deps --force-recreate api worker
