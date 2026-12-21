@@ -11,7 +11,10 @@ vector. A search runs two candidate queries over the owner's chunks:
   query's rarest terms through the GIN index, and every query term scores them;
 
 and fuses the two rankings with reciprocal rank fusion. A cross-encoder reranker, when
-configured, reorders the fused candidates afterwards (app/search.py). With the offline
+configured, reorders the candidates afterwards (app/search.py). The default mode,
+`auto`, follows the FiQA measurements in the README: dense alone with a semantic
+embedder (fusing in BM25 lowered nDCG@10 there), BM25 alone with the offline hash
+embedder (hash vectors scored far below it). `hybrid` remains available. With the offline
 hash embedder a dense match also needs a shared token, so hash collisions alone never
 become evidence. Chunks remember which embedding model produced them, so changing the
 model never mixes vector spaces.
@@ -92,7 +95,9 @@ class PostgresKnowledge:
         self.max_chunks = max_chunks or int(
             os.getenv("KNOWLEDGE_MAX_CHUNKS", DEFAULT_MAX_CHUNKS)
         )
-        self.mode = mode or os.getenv("RETRIEVAL_MODE", "hybrid")
+        self.mode = mode or os.getenv("RETRIEVAL_MODE", "auto")
+        if self.mode == "auto":
+            self.mode = "lexical" if self.embedder.lexical else "dense"
         if self.max_chunks < 1 or candidates < 1 or self.mode not in Mode.__args__:
             raise ValueError("Invalid knowledge settings")
         self.candidates = candidates
