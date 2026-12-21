@@ -13,6 +13,8 @@ import re
 from dataclasses import dataclass
 
 MAX_MESSAGE_CHARS = 4000
+# When engagement is low or the last action failed, a reply must be short.
+BRIEF_SENTENCES, BRIEF_WORDS = 3, 60
 MARKER = re.compile(r"\[([^\[\]\s][^\[\]]{0,119})\]")
 # A negation shortly before a match, in the same sentence, turns a promise into a refusal.
 NEGATION = re.compile(
@@ -113,9 +115,27 @@ def citation_markers(message: str) -> list[str]:
     return MARKER.findall(message)
 
 
-def check(message: str, citations: list[str], evidence: set[str]) -> list[Violation]:
+def needs_brevity(signals) -> bool:
+    return signals.engagement == "low" or signals.last_action_success is False
+
+
+def check(
+    message: str, citations: list[str], evidence: set[str], brief: bool = False
+) -> list[Violation]:
     """Violations in a draft that cites `citations` out of the gathered `evidence`."""
     found = []
+    if brief:
+        sentences = [s for s in re.split(r"(?<=[.!?])\s+", message.strip()) if s]
+        if len(sentences) > BRIEF_SENTENCES or len(message.split()) > BRIEF_WORDS:
+            found.append(
+                Violation(
+                    "brief_reply",
+                    f"Engagement is low or the last action failed: use at most "
+                    f"{BRIEF_SENTENCES} sentences and {BRIEF_WORDS} words, with one offer "
+                    f"of help and one question (this draft has {len(sentences)} "
+                    f"sentences and {len(message.split())} words).",
+                )
+            )
     for rule in RULES:
         for match in rule.pattern.finditer(message):
             before = message[max(0, match.start() - 40) : match.start()]

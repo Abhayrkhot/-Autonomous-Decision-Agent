@@ -36,11 +36,18 @@ def choose_action(signals: dict) -> str:
 
 
 def draft(request: AgentRequest, action: str, results: list[dict]) -> str:
-    message = f"Hi {request.context.name}, your goal is: {request.objective}. "
-    message += f"Given your context ({request.context.details[:300]}), I suggest: {action.lower()}."
     # Quote only reference material: customer content is not evidence and may carry
     # instructions aimed at the agent.
     references = [r for r in results if r.get("provenance", "reference") == "reference"]
+    if action == HELP:
+        # Low engagement or a failed last step: one offer of help and one question.
+        source = f" [{references[0]['document_id']}]" if references else ""
+        return (
+            f"Hi {request.context.name}, I can help with this{source}. "
+            "What would help you take the next step?"
+        )
+    message = f"Hi {request.context.name}, your goal is: {request.objective}. "
+    message += f"Given your context ({request.context.details[:300]}), I suggest: {action.lower()}."
     if references:
         source = references[0]
         message += f" Supporting reference [{source['document_id']}]: {source['excerpt'][:300]}"

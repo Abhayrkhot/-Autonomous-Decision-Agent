@@ -196,8 +196,17 @@ async def get_customer_signals(context: AgentContext, args: NoArguments) -> Outc
     )
 
 
+def violations_for(context: AgentContext, message: str, citations: list[str]):
+    return compliance.check(
+        message,
+        citations,
+        set(context.evidence),
+        brief=compliance.needs_brevity(context.request.outcome_signals),
+    )
+
+
 async def check_message(context: AgentContext, args: CheckArguments) -> Outcome:
-    violations = compliance.check(args.message, args.citations, set(context.evidence))
+    violations = violations_for(context, args.message, args.citations)
     return Outcome(
         {
             "passed": not violations,
@@ -207,7 +216,7 @@ async def check_message(context: AgentContext, args: CheckArguments) -> Outcome:
 
 
 async def submit_decision(context: AgentContext, args: SubmitArguments) -> Outcome:
-    violations = compliance.check(args.message, args.citations, set(context.evidence))
+    violations = violations_for(context, args.message, args.citations)
     if violations:
         raise ToolRejected(
             "Fix these and submit again: "

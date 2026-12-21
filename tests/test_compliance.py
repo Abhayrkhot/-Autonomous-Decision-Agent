@@ -72,3 +72,22 @@ def test_citations_must_be_evidence_and_markers_must_be_listed():
     assert rules("See [faq].", [], ["faq"]) == ["unlisted_marker"]
     # A citation listed but not marked in the text is allowed.
     assert rules("See the guide.", ["guide#0"], ["guide#0"]) == []
+
+
+def test_brief_replies_when_engagement_is_low():
+    from app.compliance import needs_brevity
+    from app.models import OutcomeSignals
+
+    short = "Hi Ada, I can help with your claim. Which step is giving you trouble?"
+    long = " ".join(["Upload the photos in the app today."] * 4)
+    assert rules(short) == [] and check(short, [], set(), brief=True) == []
+    [violation] = check(long, [], set(), brief=True)
+    assert violation.rule == "brief_reply" and "4 sentences" in violation.explanation
+    assert rules(long) == []  # Only enforced when brevity is required.
+    words = " ".join(["word"] * 61) + "."
+    assert check(words, [], set(), brief=True)[0].rule == "brief_reply"
+    assert needs_brevity(OutcomeSignals(engagement="low"))
+    assert needs_brevity(OutcomeSignals(last_action_success=False))
+    assert not needs_brevity(
+        OutcomeSignals(engagement="high", last_action_success=True)
+    )

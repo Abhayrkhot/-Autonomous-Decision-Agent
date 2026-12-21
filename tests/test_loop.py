@@ -21,10 +21,11 @@ class FakePolicy:
     name = "fake"
 
     def __init__(self, turns, tokens=(0, 0)):
-        self.turns, self.tokens, self.seen = iter(turns), tokens, []
+        self.turns, self.tokens, self.seen, self.offered = iter(turns), tokens, [], []
 
     async def next_turn(self, messages, tools):
         self.seen.append(list(messages))
+        self.offered.append(list(tools))
         calls = next(self.turns)
         if isinstance(calls, str):
             return Turn([], text=calls, input_tokens=self.tokens[0])
@@ -205,3 +206,18 @@ async def test_per_tool_budgets_reject_with_guidance():
     assert "limited to 4 call(s)" in result.steps[6].observation["error"]
     assert "Repeated call" in result.steps[1].observation["error"]
     assert "fix the listed violations" in result.steps[8].observation["error"]
+
+
+async def test_exhausted_tools_are_no_longer_offered():
+    policy = FakePolicy(
+        [
+            [call("get_customer_signals", {})],
+            [call("search_documents", {"query": "alpha"})],
+            [call("submit_decision", SUBMIT)],
+        ]
+    )
+    await run_loop(policy, context(), default_registry(), Limits())
+    offered = [[spec.name for spec in specs] for specs in policy.offered]
+    assert "get_customer_signals" in offered[0]
+    assert "get_customer_signals" not in offered[1]
+    assert "search_documents" in offered[2]
