@@ -20,7 +20,7 @@ x-environment: &environment
   WORKER_MAINTENANCE_SECONDS: ${WORKER_MAINTENANCE_SECONDS:-10}
 services:
   postgres:
-    image: postgres:17-alpine
+    image: pgvector/pgvector:1.0.0-pg17
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
       POSTGRES_DB: agent

@@ -71,7 +71,9 @@ end-to-end run on every pull request.
 | `app/planner.py` | The deterministic policy: the outcome rule, driving the same tools |
 | `app/compliance.py` | Output rules for customer messages (promises, contact details, citations) |
 | `app/retrieval.py` | Per-request bag-of-words cosine retrieval over supplied documents |
-| `app/knowledge.py` | Persistent owner-scoped chunks with offsets and lexical hash embeddings |
+| `app/knowledge.py` | Persistent chunks: pgvector HNSW and full text, fused with reciprocal rank fusion |
+| `app/embeddings.py` | Embedders (offline hash vectors or an `/embeddings` endpoint) and a `/rerank` client |
+| `app/search.py` | What `search_documents` runs: supplied documents, stored knowledge, reranking |
 | `app/provider.py` | Model policy over Chat Completions tool calling: bounded retries and deadlines |
 | `app/tools.py` | Allowlisted read-only tools with strict schemas: search, signals, check, submit |
 | `app/guardrails.py` | Aggregate size limits, duplicate IDs, prompt-injection heuristics |
@@ -236,6 +238,12 @@ token counts (`cost_usd` stays null: no price schedule is assumed).
 | `ACTION_DELIVERY_TIMEOUT_SECONDS` | `15` | Total time allowed for one delivery attempt |
 | `ACTION_DISPATCH_STALE_SECONDS` | `60` | Age at which a `dispatching` attempt is reconciled; must exceed the delivery timeout |
 | `WORKER_MAINTENANCE_SECONDS` | `10` | How often each worker reconciles dispatches and samples gauges |
+| `EMBEDDING_BASE_URL` | unset (hash vectors) | OpenAI-compatible endpoint for embeddings (OpenAI, vLLM pooling) |
+| `EMBEDDING_MODEL`, `EMBEDDING_DIMENSIONS` | unset | Required with `EMBEDDING_BASE_URL`, for example `Qwen/Qwen3-Embedding-0.6B` and `1024` |
+| `EMBEDDING_QUERY_PREFIX` | empty | Instruction prepended to queries (instruction-tuned embedders) |
+| `RERANK_BASE_URL`, `RERANK_MODEL` | unset (no reranking) | `/rerank` endpoint and cross-encoder model, for example `BAAI/bge-reranker-v2-m3` |
+| `RETRIEVAL_MODE` | `hybrid` | `hybrid`, `dense` or `lexical` for stored knowledge |
+| `KNOWLEDGE_MAX_CHUNKS` | `100000` | Per-owner corpus cap |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | unset | Enables tracing and sends spans over OTLP/HTTP (standard OpenTelemetry variables apply) |
 | `OTEL_SERVICE_NAME` | `ada-api` or `ada-worker` | Service name on exported spans |
 | `METRICS_PORT` | unset | Serve Prometheus metrics on this port in each API and worker process |
@@ -250,13 +258,28 @@ variables; the application does not read `.env` files itself.
 
 ## How the pieces behave
 
-**Retrieval.** Each request combines up to three matches from documents supplied
-with the request (bag-of-words cosine) and from the owner's persistent knowledge.
-Ingested documents are split into 500-character chunks with 80 characters of overlap
-and embedded with deterministic lexical hash vectors; a result also needs a shared
-token, so hash collisions alone never become evidence. Replacing a document is atomic,
-and a per-owner lock enforces a 1,000-chunk cap. This is lexical matching, not
-semantic search.
+**Retrieval.** `search_documents` combines documents supplied with the request
+(bag-of-words cosine; they are few and arrive with it) and the owner's stored
+knowledge, and returns the top five. Stored documents are split into 500-character
+chunks with 80 characters of overlap; each chunk keeps its embedding (pgvector), the
+name of the embedding model that produced it, and a generated full-text vector (GIN
+index). A search runs two candidate queries over the owner's chunks and fuses them
+with reciprocal rank fusion:
+
+- dense: cosine distance on an HNSW index, one partial index per embedding model,
+  with pgvector's iterative index scan so the owner filter cannot starve the results;
+- lexical: PostgreSQL full text, ranked with `ts_rank_cd`, over the query's terms.
+
+When a cross-encoder reranker is configured (`RERANK_BASE_URL`, for example
+bge-reranker-v2-m3 on vLLM), it rescores the fused candidates together with the
+supplied documents, so both sources share one relevance scale. Embeddings come from
+any OpenAI-compatible `/embeddings` endpoint (for example Qwen3-Embedding on vLLM);
+without one, deterministic lexical hash vectors keep everything offline, and then a
+dense match also needs a shared token so hash collisions never become evidence.
+Because chunks record their embedding model, switching models never mixes vector
+spaces. Replacing a document is atomic, and a per-owner lock enforces the corpus cap
+(`KNOWLEDGE_MAX_CHUNKS`, default 100,000). `evals/retrieval_bench.py` measures each
+method on BEIR FiQA (see Evaluation).
 
 **Agent loop.** The loop opens with instructions and a brief (objective, customer,
 how many documents were supplied, but not their text, so evidence has to be searched
@@ -370,7 +393,7 @@ docker compose -f compose.yaml -f compose.observability.yaml up --build -d
 ## Verification
 
 ```sh
-scripts/dev.sh bash scripts/verify.sh   # gate against real PostgreSQL 17 and Redis 7 in Docker
+scripts/dev.sh bash scripts/verify.sh   # gate against real PostgreSQL 17 (pgvector) and Redis 7
 e2e/run.sh                              # full compose stack, writes e2e-out/report.json
 ```
 
@@ -446,8 +469,10 @@ are in [`docs/evidence/stage-1.md`](docs/evidence/stage-1.md).
   expiry or external identity provider.
 - Rate limits are per API process and in memory; behind a proxy every client shares
   one address unless the proxy forwards it to uvicorn.
-- Knowledge search is a bounded exact scan of lexical hash vectors per owner, sized
-  for small corpora.
+- Dense retrieval needs an embedding endpoint; without one the offline hash vectors
+  are lexical, not semantic. Lexical ranking is PostgreSQL `ts_rank_cd`, not BM25.
+  Changing the embedding model needs re-ingestion (chunks are tagged by model, so the
+  old and new vectors never mix, but there is no background re-embedding job).
 - Jobs are at least once. Actions are at most once unless the receiver is declared
   idempotent; ambiguous deliveries to other receivers still need a reviewer's check,
   through `GET /actions?status=unknown` and the resolution endpoint. There is no

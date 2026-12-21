@@ -10,6 +10,7 @@ import asyncio
 import time
 from uuid import uuid4
 
+from app.embeddings import Reranker
 from app.evaluator import evaluate
 from app.guardrails import validate_request
 from app.knowledge import KnowledgeStore
@@ -17,6 +18,7 @@ from app.loop import Limits, Policy, run_loop
 from app.models import AgentRequest, AgentResponse
 from app.planner import ScriptedPolicy
 from app.provider import PROMPT_VERSION, ModelPolicy
+from app.search import Retriever
 from app.storage import RunRecord, RunStore
 from app.telemetry import AGENT_RUNS, AGENT_SECONDS, tracer
 from app.tools import AgentContext, OutcomeHistory, ToolRegistry, default_registry
@@ -30,13 +32,14 @@ class DecisionAgent:
         provider: ModelPolicy | None = None,
         knowledge: KnowledgeStore | None = None,
         history: OutcomeHistory | None = None,
+        reranker: Reranker | None = None,
         limits: Limits | None = None,
         deadline: float = 90,
     ) -> None:
         if deadline <= 0:
             raise ValueError("Agent deadline must be positive")
-        self.store, self.provider, self.knowledge = store, provider, knowledge
-        self.history = history
+        self.store, self.provider, self.history = store, provider, history
+        self.retriever = Retriever(knowledge, reranker)
         self.registry = registry or default_registry()
         self.limits, self.deadline = limits or Limits(), deadline
 
@@ -62,7 +65,7 @@ class DecisionAgent:
 
     async def _run(self, request: AgentRequest, owner_id: str) -> AgentResponse:
         validate_request(request)
-        context = AgentContext(request, owner_id, self.knowledge, self.history)
+        context = AgentContext(request, owner_id, self.retriever, self.history)
         policy = self.policy(request)
         async with asyncio.timeout(self.deadline):
             result = await run_loop(policy, context, self.registry, self.limits)

@@ -20,7 +20,7 @@ jobs:
         image: redis:7-alpine
         ports: ['6379:6379']
       postgres:
-        image: postgres:17-alpine
+        image: pgvector/pgvector:1.0.0-pg17
         env:
           POSTGRES_PASSWORD: local-test-only
           POSTGRES_DB: agent

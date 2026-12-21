@@ -38,7 +38,8 @@ async def test_fresh_schema_migration_is_complete_and_repeatable():
     async with await AsyncConnection.connect(dsn, autocommit=True) as admin:
         await admin.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
         try:
-            isolated_dsn = make_conninfo(dsn, options=f"-c search_path={schema}")
+            # Extensions such as pgvector live in public, so keep it on the path.
+            isolated_dsn = make_conninfo(dsn, options=f"-c search_path={schema},public")
             await postgres.migrate(isolated_dsn)
             await postgres.migrate(isolated_dsn)
             async with await AsyncConnection.connect(isolated_dsn) as connection:

@@ -17,6 +17,7 @@ from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
 from app.agent import DecisionAgent
+from app.embeddings import Reranker
 from app.errors import InvalidInput, NotFound
 from app.guardrails import validate_request
 from app.knowledge import PostgresKnowledge
@@ -69,10 +70,14 @@ class JobService:
         redis_url: str | None = None,
         lease_seconds: float = 120,
         capacity: int = 100,
+        knowledge: PostgresKnowledge | None = None,
+        reranker: Reranker | None = None,
     ):
         if lease_seconds <= 0 or capacity < 1:
             raise ValueError("Invalid job limits")
         self.store, self.lease_seconds, self.capacity = store, lease_seconds, capacity
+        self.knowledge = knowledge or PostgresKnowledge(store)
+        self.reranker = reranker
         self.redis = (
             Redis.from_url(redis_url, socket_connect_timeout=0.3, socket_timeout=2)
             if redis_url
@@ -242,8 +247,9 @@ class JobService:
                     response = await DecisionAgent(
                         InMemoryRunStore(),
                         provider=provider,
-                        knowledge=PostgresKnowledge(self.store),
+                        knowledge=self.knowledge,
                         history=self.store,
+                        reranker=self.reranker,
                         deadline=budget,
                     ).run(request, job["owner_id"])
                 record = RunRecord(

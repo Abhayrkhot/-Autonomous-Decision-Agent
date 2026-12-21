@@ -18,7 +18,9 @@ from psycopg import Error
 from psycopg_pool import PoolTimeout
 
 from app.actions import ActionService, action_service_from_env
+from app.embeddings import embedder_from_env, reranker_from_env
 from app.jobs import JobService
+from app.knowledge import PostgresKnowledge
 from app.postgres import PostgresRunStore
 from app.provider import provider_from_env
 from app.telemetry import ACTIONS, JOBS, configure_tracing, start_metrics_server
@@ -61,7 +63,12 @@ async def work(stop: asyncio.Event | None = None) -> None:
     stop = stop or asyncio.Event()
     provider = provider_from_env()
     store = PostgresRunStore(os.environ["DATABASE_URL"])
-    jobs = JobService(store, os.getenv("REDIS_URL"))
+    jobs = JobService(
+        store,
+        os.getenv("REDIS_URL"),
+        knowledge=PostgresKnowledge(store, embedder_from_env()),
+        reranker=reranker_from_env(),
+    )
     actions = action_service_from_env(store)
     interval = float(os.getenv("WORKER_MAINTENANCE_SECONDS", "10"))
     due = 0.0

@@ -22,6 +22,7 @@ from app.actions import (
 )
 from app.agent import DecisionAgent
 from app.auth import Principal, auth_dependency
+from app.embeddings import embedder_from_env, reranker_from_env
 from app.errors import http_status
 from app.feedback import FeedbackError, FeedbackService, HumanReview, Outcome
 from app.guardrails import GuardrailViolation
@@ -58,9 +59,17 @@ def create_app(
         )
     )
 
-    jobs = (
-        JobService(selected, os.getenv("REDIS_URL"))
+    reranker = reranker_from_env()
+    knowledge = (
+        PostgresKnowledge(selected, embedder_from_env())
         if isinstance(selected, PostgresRunStore)
+        else None
+    )
+    jobs = (
+        JobService(
+            selected, os.getenv("REDIS_URL"), knowledge=knowledge, reranker=reranker
+        )
+        if knowledge
         else None
     )
 
@@ -119,15 +128,13 @@ def create_app(
             raise HTTPException(403, "Reviewer role required")
         return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
-    knowledge = (
-        PostgresKnowledge(selected) if isinstance(selected, PostgresRunStore) else None
-    )
     agent = DecisionAgent(
         selected,
         registry=registry,
         provider=configured_provider,
         knowledge=knowledge,
-        history=selected if isinstance(selected, PostgresRunStore) else None,
+        history=selected if knowledge else None,
+        reranker=reranker,
     )
 
     @application.post("/knowledge/documents")

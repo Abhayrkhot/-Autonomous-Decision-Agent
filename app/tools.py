@@ -15,9 +15,8 @@ from typing import Annotated, Protocol
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app import compliance
-from app.knowledge import KnowledgeStore
 from app.models import AgentRequest, RetrievedDocument
-from app.retrieval import retrieve
+from app.search import Retriever
 
 MAX_RESULTS = 5
 Line = Annotated[
@@ -75,7 +74,7 @@ class OutcomeHistory(Protocol):
 class AgentContext:
     request: AgentRequest
     owner_id: str
-    knowledge: KnowledgeStore | None = None
+    retriever: Retriever = field(default_factory=Retriever)
     history: OutcomeHistory | None = None
     evidence: dict[str, RetrievedDocument] = field(default_factory=dict)
 
@@ -144,11 +143,9 @@ def strict_schema(node: dict) -> dict:
 
 
 async def search_documents(context: AgentContext, args: SearchArguments) -> Outcome:
-    found = retrieve(args.query, context.request.documents, limit=MAX_RESULTS)
-    if context.knowledge:
-        found += await context.knowledge.search(context.owner_id, args.query)
-    found = sorted(found, key=lambda item: (-item.score, item.document_id))
-    results = found[:MAX_RESULTS]
+    results = await context.retriever.search(
+        context.owner_id, args.query, context.request.documents
+    )
     for item in results:
         context.evidence.setdefault(item.document_id, item)
     return Outcome(
