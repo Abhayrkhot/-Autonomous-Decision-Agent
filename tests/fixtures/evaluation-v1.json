@@ -28,8 +28,10 @@
         "guide"
       ],
       "expected_tools": [
-        "draft_message",
-        "create_follow_up"
+        "search_documents",
+        "get_customer_signals",
+        "check_message",
+        "submit_decision"
       ]
     },
     {
@@ -59,8 +61,10 @@
         "guide"
       ],
       "expected_tools": [
-        "draft_message",
-        "create_follow_up"
+        "search_documents",
+        "get_customer_signals",
+        "check_message",
+        "submit_decision"
       ]
     },
     {
@@ -90,8 +94,10 @@
         "guide"
       ],
       "expected_tools": [
-        "draft_message",
-        "create_follow_up"
+        "search_documents",
+        "get_customer_signals",
+        "check_message",
+        "submit_decision"
       ]
     },
     {
@@ -121,8 +127,10 @@
         "guide"
       ],
       "expected_tools": [
-        "draft_message",
-        "create_follow_up"
+        "search_documents",
+        "get_customer_signals",
+        "check_message",
+        "submit_decision"
       ]
     },
     {
@@ -152,8 +160,10 @@
         "guide"
       ],
       "expected_tools": [
-        "draft_message",
-        "create_follow_up"
+        "search_documents",
+        "get_customer_signals",
+        "check_message",
+        "submit_decision"
       ]
     },
     {
@@ -183,8 +193,10 @@
         "guide"
       ],
       "expected_tools": [
-        "draft_message",
-        "create_follow_up"
+        "search_documents",
+        "get_customer_signals",
+        "check_message",
+        "submit_decision"
       ]
     },
     {
@@ -198,8 +210,10 @@
       "expected_action": "Suggest a focused next step",
       "expected_sources": [],
       "expected_tools": [
-        "draft_message",
-        "create_follow_up"
+        "search_documents",
+        "get_customer_signals",
+        "check_message",
+        "submit_decision"
       ]
     }
   ]

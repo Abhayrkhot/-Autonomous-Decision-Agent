@@ -1,6 +1,7 @@
 # Local staging stack: PostgreSQL, Redis, one-shot migrations, API and worker.
 #   POSTGRES_PASSWORD=... API_TOKENS_JSON='{...}' docker compose up --build -d
-# compose.e2e.yaml adds an HTTPS webhook sink and a Responses API stub for scripts/e2e.sh.
+# compose.observability.yaml adds Jaeger and Prometheus; e2e/compose.yaml adds the test
+# webhook sink, model stub and driver used by e2e/run.sh.
 name: autonomous-decision-agent
 x-environment: &environment
   DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/agent
@@ -13,9 +14,13 @@ x-environment: &environment
   OPENAI_MODEL: ${OPENAI_MODEL:-}
   OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
   ACTION_WEBHOOK_URL: ${ACTION_WEBHOOK_URL:-}
+  ACTION_WEBHOOK_IDEMPOTENT: ${ACTION_WEBHOOK_IDEMPOTENT:-false}
+  ACTION_DELIVERY_TIMEOUT_SECONDS: ${ACTION_DELIVERY_TIMEOUT_SECONDS:-15}
+  ACTION_DISPATCH_STALE_SECONDS: ${ACTION_DISPATCH_STALE_SECONDS:-60}
+  WORKER_MAINTENANCE_SECONDS: ${WORKER_MAINTENANCE_SECONDS:-10}
 services:
   postgres:
-    image: postgres:17-alpine
+    image: pgvector/pgvector:1.0.0-pg17
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
       POSTGRES_DB: agent

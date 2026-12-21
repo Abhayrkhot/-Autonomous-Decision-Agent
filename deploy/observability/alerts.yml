@@ -1,0 +1,61 @@
+# Gauges are sampled by every worker, so rules take max() across replicas.
+groups:
+  - name: autonomous-decision-agent
+    rules:
+      - alert: ActionDeliveryUnknown
+        expr: max(ada_actions{status="unknown"}) > 0
+        for: 5m
+        labels: {severity: page}
+        annotations:
+          summary: An approved action may or may not have reached the receiver.
+          runbook: >-
+            GET /actions?status=unknown, check the receiving system, then
+            POST /actions/{id}/resolution with sent or not_sent.
+      - alert: ActionStuckDispatching
+        # The reconciler settles a dispatch within stale_after plus one maintenance tick.
+        expr: max(ada_actions{status="dispatching"}) > 0
+        for: 10m
+        labels: {severity: page}
+        annotations:
+          summary: Dispatches are not being reconciled; check that workers are running.
+      - alert: WorkerDown
+        expr: absent(up{job="ada-worker"} == 1)
+        for: 2m
+        labels: {severity: page}
+        annotations:
+          summary: No worker is up, so queued jobs and stale dispatches are not handled.
+      - alert: JobBacklog
+        expr: max(ada_jobs{status="queued"}) > 50
+        for: 10m
+        labels: {severity: ticket}
+        annotations:
+          summary: Jobs are queuing faster than workers finish them; add workers.
+      - alert: JobsFailing
+        expr: sum(rate(ada_job_attempts_total{status="failed"}[10m])) > 0
+        for: 10m
+        labels: {severity: ticket}
+        annotations:
+          summary: Jobs are exhausting their attempts; check worker logs and traces.
+      - alert: ApiErrorRate
+        expr: >-
+          sum(rate(ada_http_requests_total{status=~"5.."}[5m]))
+          / sum(rate(ada_http_requests_total[5m])) > 0.05
+        for: 5m
+        labels: {severity: page}
+        annotations:
+          summary: More than 5% of API requests fail with a server error.
+      - alert: AgentRunLatency
+        expr: >-
+          histogram_quantile(0.95, sum by (le) (rate(ada_agent_run_duration_seconds_bucket[10m]))) > 20
+        for: 10m
+        labels: {severity: ticket}
+        annotations:
+          summary: p95 agent run latency is above 20 seconds.
+      - alert: ModelProviderErrors
+        expr: >-
+          sum(rate(ada_provider_requests_total{outcome="error"}[5m]))
+          / sum(rate(ada_provider_requests_total[5m])) > 0.2
+        for: 5m
+        labels: {severity: page}
+        annotations:
+          summary: More than 20% of model calls fail after retries.

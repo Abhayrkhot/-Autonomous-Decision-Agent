@@ -16,7 +16,7 @@ fi
 docker network inspect "$net" >/dev/null 2>&1 || docker network create "$net" >/dev/null
 if ! docker inspect ada-dev-postgres >/dev/null 2>&1; then
   docker run -d --name ada-dev-postgres --network "$net" \
-    -e POSTGRES_PASSWORD=local-test-only -e POSTGRES_DB=agent postgres:17-alpine >/dev/null
+    -e POSTGRES_PASSWORD=local-test-only -e POSTGRES_DB=agent pgvector/pgvector:1.0.0-pg17 >/dev/null
 fi
 if ! docker inspect ada-dev-redis >/dev/null 2>&1; then
   docker run -d --name ada-dev-redis --network "$net" redis:7-alpine >/dev/null

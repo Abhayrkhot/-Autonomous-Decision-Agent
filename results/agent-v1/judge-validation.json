@@ -1,0 +1,24 @@
+{
+  "pairs": 600,
+  "judge_answered": 600,
+  "judge_balanced_accuracy": 0.8533,
+  "minicheck_balanced_accuracy": 0.6933,
+  "judge_minicheck_kappa": 0.4868,
+  "accuracy_by_label": {
+    "NOT ENOUGH INFO": {
+      "n": 77,
+      "judge": 0.9481,
+      "minicheck": 0.9351
+    },
+    "REFUTES": {
+      "n": 223,
+      "judge": 0.9821,
+      "minicheck": 0.9731
+    },
+    "SUPPORTS": {
+      "n": 300,
+      "judge": 0.7333,
+      "minicheck": 0.4233
+    }
+  }
+}

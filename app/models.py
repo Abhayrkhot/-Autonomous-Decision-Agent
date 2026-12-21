@@ -1,6 +1,6 @@
 """Validated public contracts; unknown fields are rejected."""
 
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
@@ -35,6 +35,9 @@ class Context(RequestModel):
 class Document(RequestModel):
     id: Identifier
     text: DocumentText
+    # "customer" marks content the customer wrote or forwarded (emails, notes, forms):
+    # it shows what they said but is never evidence of policy, approvals or payments.
+    kind: Literal["reference", "customer"] = "reference"
 
 
 class OutcomeSignals(RequestModel):
@@ -57,11 +60,19 @@ class RetrievedDocument(ResponseModel):
     document_id: str
     excerpt: str
     score: float = Field(ge=0, le=1)
+    provenance: Literal["reference", "customer"] = "reference"
 
 
-class ToolResult(ResponseModel):
+class AgentStep(ResponseModel):
+    """One tool call in the agent loop, as executed and as the policy saw it."""
+
+    index: int = Field(ge=0)
+    turn: int = Field(ge=0)
     tool: str
-    output: str
+    arguments: dict[str, Any]
+    outcome: Literal["ok", "rejected", "invalid"]
+    observation: dict[str, Any]
+    seconds: float = Field(ge=0)
 
 
 class Evaluation(ResponseModel):
@@ -77,8 +88,10 @@ class AgentResponse(ResponseModel):
     plan: list[str]
     recommended_action: str
     message: str
+    follow_up: str
     retrieved_context: list[RetrievedDocument]
-    tool_results: list[ToolResult]
+    steps: list[AgentStep]
+    policy: str
     evaluation: Evaluation
     generation: dict[str, str | int | float | None] | None = None
     citations: list[str] = Field(default_factory=list)

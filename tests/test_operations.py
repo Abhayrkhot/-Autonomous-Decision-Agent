@@ -5,9 +5,17 @@ import os
 
 import pytest
 from fastapi.testclient import TestClient
+from prometheus_client import REGISTRY
 
 from app.main import create_app
 from app.operations import OperationalMiddleware
+
+
+def requests_seen(route: str, status: str) -> float:
+    value = REGISTRY.get_sample_value(
+        "ada_http_requests_total", {"route": route, "status": status}
+    )
+    return value or 0.0
 
 
 def test_limits_redaction_metrics_and_configuration(monkeypatch, caplog):
@@ -23,6 +31,7 @@ def test_limits_redaction_metrics_and_configuration(monkeypatch, caplog):
     monkeypatch.setenv("MAX_BODY_BYTES", "300")
     monkeypatch.setenv("RATE_LIMIT_PER_MINUTE", "5")
     caplog.set_level(logging.INFO, logger="agent.requests")
+    before = requests_seen("/agent/run", "422"), requests_seen("unmatched", "413")
     with TestClient(
         create_app(), headers={"Authorization": f"Bearer {token}"}
     ) as client:
@@ -35,12 +44,17 @@ def test_limits_redaction_metrics_and_configuration(monkeypatch, caplog):
         assert "private-secret" not in response.text
         assert response.headers["x-request-id"]
         assert client.post("/agent/run", content=b"x" * 301).status_code == 413
-        metrics = client.get("/metrics").json()
-        assert metrics["requests"] == 3
-        assert metrics["duration_seconds_total"] > 0
+        metrics = client.get("/metrics")
+        assert metrics.headers["content-type"].startswith("text/plain")
+        assert "ada_http_request_duration_seconds_bucket" in metrics.text
+        assert requests_seen("/agent/run", "422") == before[0] + 1
+        assert requests_seen("unmatched", "413") == before[1] + 1
         assert client.get("/health").status_code == 200
         assert client.get("/health").status_code == 429
     assert token not in caplog.text and "private-secret" not in caplog.text
+    lines = [json.loads(record.message) for record in caplog.records]
+    # Traced routes log the trace ID that links the line to its spans.
+    assert any(line["trace_id"] for line in lines if line["route"] == "/agent/run")
     monkeypatch.delenv("API_TOKENS_JSON")
     monkeypatch.setenv("DEPLOYMENT_MODE", "local")
     with TestClient(create_app()) as client:
@@ -63,10 +77,9 @@ def test_asgi_streaming_disconnect_nonhttp_and_bounds(monkeypatch):
                     {"type": "http.response.start", "status": 200, "headers": []}
                 )
 
-        state = {"requests": 0, "errors": 0, "duration_seconds_total": 0.0}
-        middleware = OperationalMiddleware(app, state, body_limit=4)
+        middleware = OperationalMiddleware(app, body_limit=4)
         with pytest.raises(ValueError):
-            OperationalMiddleware(app, state, rate_limit=0)
+            OperationalMiddleware(app, rate_limit=0)
 
         async def receive():
             return {"type": "http.request", "body": b"x", "more_body": False}

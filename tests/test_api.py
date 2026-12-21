@@ -106,8 +106,13 @@ def test_maximum_fields_retrieve_evidence_and_preserve_closing_question(
     assert response.status_code == 200
     body = response.json()
     assert body["retrieved_context"]
-    assert f"Supporting reference [{'d' * 100}]" in body["message"]
-    assert body["retrieved_context"][0]["excerpt"][:300] in body["message"]
+    assert f"[{'d' * 100}]" in body["message"]
+    if engagement == "medium":
+        assert f"Supporting reference [{'d' * 100}]" in body["message"]
+        assert body["retrieved_context"][0]["excerpt"][:300] in body["message"]
+    else:
+        # Low engagement gets the short reply: one offer of help and one question.
+        assert len(body["message"].split()) <= 60
     assert body["message"].endswith("What would help you take the next step?")
     assert len(body["message"]) <= 2970
     assert body["evaluation"]["within_message_limit"]

@@ -39,6 +39,7 @@ def retrieve(
                     document_id=document.id,
                     excerpt=document.text[:500],
                     score=score,
+                    provenance=document.kind,
                 )
             )
     return sorted(matches, key=lambda item: (-item.score, item.document_id))[:limit]
