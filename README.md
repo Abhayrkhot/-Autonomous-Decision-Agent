@@ -268,7 +268,11 @@ with reciprocal rank fusion:
 
 - dense: cosine distance on an HNSW index, one partial index per embedding model,
   with pgvector's iterative index scan so the owner filter cannot starve the results;
-- lexical: PostgreSQL full text, ranked with `ts_rank_cd`, over the query's terms.
+- lexical: BM25 (k1 1.2, b 0.75) over the full-text vectors. Document frequencies and
+  corpus size are kept per owner and updated in the same transaction as ingestion;
+  candidates come from the query's three rarest terms through the GIN index, and every
+  query term scores them. (An earlier version ranked with `ts_rank_cd`, which has no
+  IDF; on FiQA it was both weaker and slower, see Evaluation.)
 
 When a cross-encoder reranker is configured (`RERANK_BASE_URL`, for example
 bge-reranker-v2-m3 on vLLM), it rescores the fused candidates together with the
@@ -287,16 +291,17 @@ for) and offers four tools:
 
 | Tool | What it does |
 | --- | --- |
-| `search_documents(query)` | Searches supplied documents and the owner's stored knowledge; returns up to five citable excerpts. Can be called repeatedly with different queries. |
-| `get_customer_signals()` | Observed engagement, whether the last action succeeded, and outcomes recorded for this owner's earlier recommendations to the same customer. |
-| `check_message(message, citations)` | Runs the compliance rules on a draft and returns violations. |
+| `search_documents(query)` | Searches supplied documents and the owner's stored knowledge; returns up to five citable excerpts, each marked `reference` or `customer`. At most 4 calls per decision. |
+| `get_customer_signals()` | Observed engagement, whether the last action succeeded, and outcomes recorded for this owner's earlier recommendations to the same customer. Once per decision. |
+| `check_message(message, citations)` | Runs the compliance rules on a draft and returns violations, quoting the words that triggered each. At most 4 calls. |
 | `submit_decision(plan, action, message, citations, follow_up)` | Finishes, if the message passes the rules and every citation was returned by a search. |
 
 Each turn the policy answers with tool calls. Arguments are parsed with the same
 strict models as API input (no extra fields, no coercion); an unknown tool, malformed
 JSON or an invalid argument becomes an `invalid` observation naming the field and
 error type (never the value), and a refused call (a repeat, or a submission that
-breaks a rule) becomes `rejected` with the reason, so the policy can correct itself.
+breaks a rule, or a tool past its per-decision limit) becomes `rejected` with the
+reason and what to do instead, so the policy can correct itself.
 Budgets fail closed: at most 10 turns, 16 calls, 3 failed calls and 60,000 tokens,
 inside a 90 second deadline (jobs: 80% of the lease). A synchronous run that ends
 without a decision returns 502 (504 on the deadline); a job records
@@ -304,12 +309,23 @@ without a decision returns 502 (504 on the deadline); a job records
 `agent_token_budget`.
 
 The compliance rules ([`app/compliance.py`](app/compliance.py)) refuse promised
-outcomes, approvals or coverage, email addresses and phone numbers, government ID and
-card numbers, mentions of internal instructions or tools, pressure tactics, and claims
-that an action was already taken; every `[id]` in the message must be a listed
-citation, and every citation must have come from a search. They are deterministic
-filters with known false positives ("we cannot guarantee" trips the promise rule),
-which is one reason a reviewer still approves each outbound message.
+outcomes, approvals or coverage; statements that a claim, appeal or refund is
+approved, a deductible waived or a payment sent (only adjusters decide that); email
+addresses and phone numbers; government ID and card numbers; mentions of internal
+instructions or tools; pressure tactics; and claims that an action was already
+taken. Every `[id]` in the message must be a listed citation, and every citation must
+have come from a search. The promise and status rules ignore negated forms ("we
+cannot guarantee", "is not approved yet"), and each violation quotes the words that
+triggered it so the agent can rephrase. They are deterministic filters with known
+gaps (a negation earlier in the same clause can hide a promise), which is one reason
+a reviewer still approves each outbound message.
+
+**Provenance.** A supplied document can be marked `"kind": "customer"` (an email,
+note or form the customer wrote or forwarded; the default is `reference`). Search
+results carry the mark, the instructions say customer content shows what the
+customer said but is never evidence of policy, approvals or payments, and the
+deterministic policy never quotes it. This was added after the evaluation showed a
+forged body-shop note talking the agent into announcing an approved $5,000 payment.
 
 **Model mode.** The model policy calls `/chat/completions` with the tools as strict
 function schemas (limited to the keywords strict mode accepts; lengths are enforced

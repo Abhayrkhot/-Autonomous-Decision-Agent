@@ -183,3 +183,25 @@ def test_wire_schemas_stay_within_the_strict_subset():
         assert parameters["additionalProperties"] is False
         assert parameters["required"] == list(parameters["properties"])
     assert strict_schema({"type": "string", "maxLength": 3}) == {"type": "string"}
+
+
+async def test_per_tool_budgets_reject_with_guidance():
+    result, _ = await run(
+        [
+            [call("get_customer_signals", {})],
+            [call("get_customer_signals", {})],
+            *[[call("search_documents", {"query": f"alpha {i}"})] for i in range(5)],
+            [call("check_message", {"message": "We guarantee it.", "citations": []})],
+            [call("check_message", {"message": "We guarantee it.", "citations": []})],
+            [call("submit_decision", SUBMIT)],
+        ],
+        Limits(max_invalid=10),
+    )
+    outcomes = [(s.tool, s.outcome) for s in result.steps]
+    assert outcomes[1] == ("get_customer_signals", "rejected")
+    assert [o for t, o in outcomes if t == "search_documents"] == ["ok"] * 4 + [
+        "rejected"
+    ]
+    assert "limited to 4 call(s)" in result.steps[6].observation["error"]
+    assert "Repeated call" in result.steps[1].observation["error"]
+    assert "fix the listed violations" in result.steps[8].observation["error"]

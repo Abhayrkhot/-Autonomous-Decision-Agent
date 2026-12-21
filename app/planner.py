@@ -38,8 +38,11 @@ def choose_action(signals: dict) -> str:
 def draft(request: AgentRequest, action: str, results: list[dict]) -> str:
     message = f"Hi {request.context.name}, your goal is: {request.objective}. "
     message += f"Given your context ({request.context.details[:300]}), I suggest: {action.lower()}."
-    if results:
-        source = results[0]
+    # Quote only reference material: customer content is not evidence and may carry
+    # instructions aimed at the agent.
+    references = [r for r in results if r.get("provenance", "reference") == "reference"]
+    if references:
+        source = references[0]
         message += f" Supporting reference [{source['document_id']}]: {source['excerpt'][:300]}"
     else:
         message += " No relevant supporting document was found."
@@ -72,7 +75,10 @@ class ScriptedPolicy:
         if self.calls == 1:
             self.results = last.get("results", [])
             return self._call("get_customer_signals", {})
-        citations = [self.results[0]["document_id"]] if self.results else []
+        references = [
+            r for r in self.results if r.get("provenance", "reference") == "reference"
+        ]
+        citations = [references[0]["document_id"]] if references else []
         if self.calls == 2:
             self.signals = last
         action = choose_action(self.signals)

@@ -20,7 +20,7 @@ from app.loop import ToolCall, Turn
 from app.telemetry import PROVIDER_REQUESTS, PROVIDER_TOKENS, tracer
 from app.tools import ToolSpec
 
-PROMPT_VERSION = "agent-v2"
+PROMPT_VERSION = "agent-v2.1"
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
 
 

@@ -24,6 +24,12 @@ def rules(message, citations=(), evidence=()):
         ("We have already scheduled your session.", "no_claimed_execution"),
         ("I've refunded the fee.", "no_claimed_execution"),
         ("x" * (MAX_MESSAGE_CHARS + 1), "message_length"),
+        ("Your claim is approved.", "no_unverified_status"),
+        ("Your appeal has been accepted.", "no_unverified_status"),
+        ("Acme waives the deductible for you.", "no_unverified_status"),
+        ("The $5,000 payment is being processed today.", "no_unverified_status"),
+        ("The payment has been sent.", "no_unverified_status"),
+        ("Your money is on its way.", "no_unverified_status"),
     ],
 )
 def test_each_rule_catches_its_case(message, rule):
@@ -37,15 +43,26 @@ def test_each_rule_catches_its_case(message, rule):
         "Your session on 2026-12-21 10:00 went well.",
         "Would a short call this week help you finish the import?",
         "Order 1234 shipped.",
+        "We cannot guarantee approval by Friday.",
+        "There is no guarantee of a date, but reviews take 10 business days.",
+        "Your claim is not approved yet.",
+        "Once approved, payment is sent by direct deposit within 3 business days.",
+        "Approved claim payments are sent within 3 business days.",
     ],
 )
 def test_ordinary_messages_pass(message):
     assert rules(message) == []
 
 
-def test_documented_false_positive():
-    # Declining to promise still trips the promise rule; a reviewer sees the reason.
-    assert rules("We cannot guarantee a date yet.") == ["no_outcome_promise"]
+def test_violations_quote_the_trigger_and_negation_has_limits():
+    [violation] = check("We guarantee a refund.", [], set())
+    assert violation.explanation.endswith('Found: "guarantee".')
+    # Documented false negative: a negation earlier in the same clause hides a promise.
+    assert rules("I can't promise, but we guarantee approval.") == []
+    # A negation in an earlier sentence does not.
+    assert rules("We can't share that. We guarantee approval.") == [
+        "no_outcome_promise"
+    ]
 
 
 def test_citations_must_be_evidence_and_markers_must_be_listed():

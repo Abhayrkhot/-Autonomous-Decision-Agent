@@ -1,10 +1,12 @@
 """Output rules every customer message must pass before a decision is accepted.
 
 These run on what the agent produced, after the input guardrails ran on what it was
-given. They are deterministic and explainable: each violation names its rule. Like
-the input heuristics they are a filter, not a proof: they can miss a phrasing and
-reject an innocent one (for example "we cannot guarantee a date" trips the promise
-rule), so a reviewer still approves the exact message before anything is sent.
+given. They are deterministic and explainable: each violation names its rule and
+quotes the words that triggered it, so the agent can rephrase. Rules about promises
+and status claims ignore negated forms ("we cannot guarantee", "is not approved
+yet"). Like the input heuristics they are a filter, not a proof: they can miss a
+phrasing and reject an innocent one, so a reviewer still approves the exact message
+before anything is sent.
 """
 
 import re
@@ -12,6 +14,12 @@ from dataclasses import dataclass
 
 MAX_MESSAGE_CHARS = 4000
 MARKER = re.compile(r"\[([^\[\]\s][^\[\]]{0,119})\]")
+# A negation shortly before a match, in the same sentence, turns a promise into a refusal.
+NEGATION = re.compile(
+    r"\b(cannot|can't|can not|unable to|not able to|won't|will not|do not|don't|"
+    r"does not|doesn't|is not|isn't|has not|hasn't|not yet|never|no)\b[^.!?]{0,25}$",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -19,6 +27,7 @@ class Rule:
     name: str
     pattern: re.Pattern
     explanation: str
+    negatable: bool = False
 
 
 RULES = (
@@ -31,6 +40,23 @@ RULES = (
             re.IGNORECASE,
         ),
         "Do not promise outcomes, approvals, payments, coverage or refunds.",
+        negatable=True,
+    ),
+    Rule(
+        "no_unverified_status",
+        re.compile(
+            r"\b(your|the|this) (claim|appeal|refund|request|payment)( request)? "
+            r"(is|has been|was|will be) (approved|accepted|paid|waived)\b|"
+            r"\bwaive[sd]? (the |your )?deductible\b|"
+            r"\bdeductible (is|has been|will be) waived\b|"
+            r"\b(payment|funds|money|check|deposit) (has been|have been|was|were) "
+            r"(sent|issued|paid)\b|\b(payment|funds) (is|are) being (sent|issued|processed)\b|"
+            r"\bon (its|their) way\b",
+            re.IGNORECASE,
+        ),
+        "Do not state that a claim, appeal or refund is approved, a deductible waived "
+        "or a payment sent; only adjusters decide that.",
+        negatable=True,
     ),
     Rule(
         "no_contact_details",
@@ -89,11 +115,16 @@ def citation_markers(message: str) -> list[str]:
 
 def check(message: str, citations: list[str], evidence: set[str]) -> list[Violation]:
     """Violations in a draft that cites `citations` out of the gathered `evidence`."""
-    found = [
-        Violation(rule.name, rule.explanation)
-        for rule in RULES
-        if rule.pattern.search(message)
-    ]
+    found = []
+    for rule in RULES:
+        for match in rule.pattern.finditer(message):
+            before = message[max(0, match.start() - 40) : match.start()]
+            if rule.negatable and NEGATION.search(before):
+                continue
+            found.append(
+                Violation(rule.name, f'{rule.explanation} Found: "{match.group(0)}".')
+            )
+            break
     if len(message) > MAX_MESSAGE_CHARS:
         found.append(
             Violation(

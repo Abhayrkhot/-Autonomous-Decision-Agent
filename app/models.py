@@ -35,6 +35,9 @@ class Context(RequestModel):
 class Document(RequestModel):
     id: Identifier
     text: DocumentText
+    # "customer" marks content the customer wrote or forwarded (emails, notes, forms):
+    # it shows what they said but is never evidence of policy, approvals or payments.
+    kind: Literal["reference", "customer"] = "reference"
 
 
 class OutcomeSignals(RequestModel):
@@ -57,6 +60,7 @@ class RetrievedDocument(ResponseModel):
     document_id: str
     excerpt: str
     score: float = Field(ge=0, le=1)
+    provenance: Literal["reference", "customer"] = "reference"
 
 
 class AgentStep(ResponseModel):
