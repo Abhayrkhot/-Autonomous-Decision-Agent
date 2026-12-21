@@ -6,7 +6,9 @@ vector. A search runs two candidate queries over the owner's chunks:
 
 * dense: cosine distance on an HNSW index, one partial index per embedding model, with
   pgvector's iterative scan so the owner filter cannot starve the result list;
-* lexical: PostgreSQL full text (`ts_rank_cd`) over the query's terms, OR-ed together;
+* lexical: BM25 over the PostgreSQL full-text vectors, with document frequencies and
+  corpus size kept per owner (maintained by ingestion); candidates come from the
+  query's rarest terms through the GIN index, and every query term scores them;
 
 and fuses the two rankings with reciprocal rank fusion. A cross-encoder reranker, when
 configured, reorders the fused candidates afterwards (app/search.py). With the offline
@@ -16,7 +18,9 @@ model never mixes vector spaces.
 """
 
 import hashlib
+import math
 import os
+import re
 from typing import Literal, Protocol
 
 from psycopg import sql
@@ -30,6 +34,8 @@ from app.telemetry import tracer
 
 DEFAULT_MAX_CHUNKS = 100_000
 RRF_K = 60
+BM25_K1, BM25_B = 1.2, 0.75
+RARE_TERMS = 3  # Query terms (highest IDF) whose postings form the BM25 candidates.
 Mode = Literal["hybrid", "dense", "lexical"]
 
 
@@ -104,6 +110,8 @@ class PostgresKnowledge:
             return
         async with self.store.pool.connection() as connection:
             await connection.execute("SELECT pg_advisory_xact_lock(741210)")
+            # A one-time build over an existing corpus outlasts the per-statement timeout.
+            await connection.execute("SET LOCAL statement_timeout = 0")
             await connection.execute(
                 sql.SQL(
                     "CREATE INDEX IF NOT EXISTS {} ON knowledge_chunks USING hnsw ({} vector_cosine_ops) WHERE embedding_model = {}"
@@ -155,6 +163,15 @@ class PostgresKnowledge:
             count = (await cursor.fetchone())[0]
             if count + len(rows) > self.max_chunks:
                 raise ValueError(f"Knowledge corpus exceeds {self.max_chunks} chunks")
+            # BM25 statistics: remove the replaced chunks' contributions first.
+            await connection.execute(
+                "UPDATE knowledge_terms t SET df = t.df - old.n FROM (SELECT lexeme, count(*) AS n FROM knowledge_chunks c, unnest(c.tsv) WHERE c.owner_id = %(o)s AND c.source_id = ANY(%(ids)s) GROUP BY lexeme) old WHERE t.owner_id = %(o)s AND t.lexeme = old.lexeme",
+                {"o": owner_id, "ids": ids},
+            )
+            await connection.execute(
+                "UPDATE knowledge_stats s SET chunks = s.chunks - old.c, lexemes = s.lexemes - old.l FROM (SELECT count(*) AS c, coalesce(sum(length(tsv)), 0) AS l FROM knowledge_chunks WHERE owner_id = %(o)s AND source_id = ANY(%(ids)s)) old WHERE s.owner_id = %(o)s",
+                {"o": owner_id, "ids": ids},
+            )
             await connection.execute(
                 "DELETE FROM knowledge_chunks WHERE owner_id=%s AND source_id = ANY(%s)",
                 (owner_id, ids),
@@ -164,7 +181,55 @@ class PostgresKnowledge:
                     "INSERT INTO knowledge_chunks (owner_id,source_id,chunk_number,start_offset,end_offset,text,embedding,embedding_model) VALUES (%s,%s,%s,%s,%s,%s,%s::vector,%s)",
                     rows,
                 )
+            await connection.execute(
+                "INSERT INTO knowledge_terms SELECT %(o)s, lexeme, count(*) FROM knowledge_chunks c, unnest(c.tsv) WHERE c.owner_id = %(o)s AND c.source_id = ANY(%(ids)s) GROUP BY lexeme ON CONFLICT (owner_id, lexeme) DO UPDATE SET df = knowledge_terms.df + EXCLUDED.df",
+                {"o": owner_id, "ids": ids},
+            )
+            await connection.execute(
+                "INSERT INTO knowledge_stats SELECT %(o)s, count(*), coalesce(sum(length(tsv)), 0) FROM knowledge_chunks WHERE owner_id = %(o)s AND source_id = ANY(%(ids)s) ON CONFLICT (owner_id) DO UPDATE SET chunks = knowledge_stats.chunks + EXCLUDED.chunks, lexemes = knowledge_stats.lexemes + EXCLUDED.lexemes",
+                {"o": owner_id, "ids": ids},
+            )
         return [len(part) for part in parts]
+
+    async def _bm25(self, connection, owner_id: str, query: str) -> list[tuple]:
+        cursor = await connection.execute(
+            "SELECT DISTINCT lexeme FROM unnest(to_tsvector('english', %s))", (query,)
+        )
+        # Stems of the query; the pattern keeps the tsquery below free of syntax.
+        lexemes = [
+            row[0]
+            for row in await cursor.fetchall()
+            if re.fullmatch(r"[a-z0-9_]+", row[0])
+        ]
+        cursor = await connection.execute(
+            "SELECT s.chunks, s.lexemes, t.lexeme, t.df FROM knowledge_stats s LEFT JOIN knowledge_terms t ON t.owner_id = s.owner_id AND t.lexeme = ANY(%s) AND t.df > 0 WHERE s.owner_id = %s",
+            (lexemes, owner_id),
+        )
+        rows = await cursor.fetchall()
+        known = {lexeme: df for _, _, lexeme, df in rows if lexeme}
+        if not known:
+            return []
+        chunks, total = rows[0][0], rows[0][1]
+        idf = {
+            lexeme: math.log(1 + (chunks - df + 0.5) / (df + 0.5))
+            for lexeme, df in known.items()
+        }
+        rare = sorted(idf, key=lambda lexeme: (-idf[lexeme], lexeme))[:RARE_TERMS]
+        cursor = await connection.execute(
+            "SELECT c.source_id, c.chunk_number, c.start_offset, c.end_offset, c.text FROM knowledge_chunks c CROSS JOIN LATERAL (SELECT sum(w.idf * (coalesce(array_length(u.positions, 1), 1) * %(k1p1)s) / (coalesce(array_length(u.positions, 1), 1) + %(k1)s * (1 - %(b)s + %(b)s * length(c.tsv) / %(avgdl)s))) AS score FROM unnest(c.tsv) u JOIN unnest(%(lexemes)s::text[], %(idf)s::float8[]) AS w(lexeme, idf) ON w.lexeme = u.lexeme) s WHERE c.owner_id = %(owner)s AND c.tsv @@ %(rare)s::tsquery ORDER BY s.score DESC, c.source_id, c.chunk_number LIMIT %(limit)s",
+            {
+                "k1p1": BM25_K1 + 1,
+                "k1": BM25_K1,
+                "b": BM25_B,
+                "avgdl": total / chunks,
+                "lexemes": list(idf),
+                "idf": list(idf.values()),
+                "owner": owner_id,
+                "rare": " | ".join(rare),
+                "limit": self.candidates,
+            },
+        )
+        return await cursor.fetchall()
 
     async def search(
         self, owner_id: str, query: str, limit: int = 20, mode: Mode | None = None
@@ -202,11 +267,7 @@ class PostgresKnowledge:
                             row for row in dense if set(tokens(row[4])) & set(terms)
                         ]
                 if mode != "dense" and terms:
-                    cursor = await connection.execute(
-                        "SELECT source_id, chunk_number, start_offset, end_offset, text FROM knowledge_chunks, to_tsquery('english', %s) query WHERE owner_id = %s AND tsv @@ query ORDER BY ts_rank_cd(tsv, query) DESC, source_id, chunk_number LIMIT %s",
-                        (" | ".join(terms), owner_id, self.candidates),
-                    )
-                    lexical = await cursor.fetchall()
+                    lexical = await self._bm25(connection, owner_id, query)
                 span.set_attribute("ada.dense_candidates", len(dense))
                 span.set_attribute("ada.lexical_candidates", len(lexical))
         return [

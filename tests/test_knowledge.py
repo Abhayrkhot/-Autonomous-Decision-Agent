@@ -244,3 +244,60 @@ def test_versioned_retrieval_cases():
             await store.close()
 
     asyncio.run(scenario())
+
+
+@pytest.mark.integration
+@real_db
+def test_bm25_statistics_and_ranking():
+    async def scenario():
+        store = await open_store()
+        owner = str(uuid4())
+        knowledge = PostgresKnowledge(store)
+
+        async def stats():
+            async with store.pool.connection() as conn:
+                cursor = await conn.execute(
+                    "SELECT chunks FROM knowledge_stats WHERE owner_id=%s", (owner,)
+                )
+                chunks = (await cursor.fetchone() or [None])[0]
+                cursor = await conn.execute(
+                    "SELECT lexeme, df FROM knowledge_terms WHERE owner_id=%s AND df > 0",
+                    (owner,),
+                )
+                return chunks, dict(await cursor.fetchall())
+
+        try:
+            assert await knowledge.search(owner, "claim", mode="lexical") == []
+            await knowledge.ingest_many(
+                owner,
+                [
+                    Document(id="both", text="file a claim with photos of the damage"),
+                    Document(
+                        id="repeat", text="photos photos photos of a sunset photos"
+                    ),
+                    Document(id="other", text="update the card used for billing"),
+                ],
+            )
+            chunks, df = await stats()
+            assert chunks == 3 and df["photo"] == 2 and df["claim"] == 1
+            ranked = await knowledge.search(owner, "claim photos", mode="lexical")
+            # Two distinct matched terms, one of them rare, beat one repeated term.
+            assert [item.source_id for item in ranked] == ["both", "repeat"]
+            assert await knowledge.search(owner, "zebra", mode="lexical") == []
+            assert await knowledge.search(owner, "the of a", mode="lexical") == []
+            await knowledge.ingest(owner, Document(id="both", text="billing card"))
+            chunks, df = await stats()
+            assert chunks == 3 and df["photo"] == 1 and "claim" not in df
+            assert df["card"] == 2
+        finally:
+            await drop(store, owner)
+            async with store.pool.connection() as conn:
+                await conn.execute(
+                    "DELETE FROM knowledge_terms WHERE owner_id=%s", (owner,)
+                )
+                await conn.execute(
+                    "DELETE FROM knowledge_stats WHERE owner_id=%s", (owner,)
+                )
+            await store.close()
+
+    asyncio.run(scenario())

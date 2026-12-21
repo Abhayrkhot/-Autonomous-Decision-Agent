@@ -7,9 +7,9 @@ wins) and scored against the official relevance judgments: nDCG@10 (the BEIR
 headline metric), Recall@10 and MRR@10, plus per-query latency of the full search
 path (query embedding, SQL, fusion, reranking).
 
-Methods: `fts` (PostgreSQL full text), `hash` (the previous lexical hash vectors,
-HNSW), `dense` (model embeddings, HNSW), `hybrid` (reciprocal rank fusion of full text
-and dense), and `hybrid_rerank` / `dense_rerank` (cross-encoder over the top 20).
+Methods: `bm25` (BM25 over PostgreSQL full-text vectors), `hash` (the previous lexical
+hash vectors, HNSW), `dense` (model embeddings, HNSW), `hybrid` (reciprocal rank fusion
+of BM25 and dense), and `hybrid_rerank` / `dense_rerank` (cross-encoder over the top 20).
 
     python -m evals.retrieval_bench --dsn ... --embed-url ... --rerank-url ... --out f.json
 """
@@ -108,7 +108,7 @@ def as_documents(results) -> list[str]:
 
 
 async def run_method(name, knowledge, owner, reranker, queries, qrels) -> dict:
-    mode = {"fts": "lexical", "hash": "dense", "dense": "dense"}.get(
+    mode = {"bm25": "lexical", "hash": "dense", "dense": "dense"}.get(
         name, "dense" if name.startswith("dense") else "hybrid"
     )
     rows, latencies = [], []
@@ -209,7 +209,7 @@ def main() -> None:
     parser.add_argument(
         "--methods",
         nargs="+",
-        default=["fts", "hash", "dense", "hybrid", "dense_rerank", "hybrid_rerank"],
+        default=["bm25", "hash", "dense", "hybrid", "dense_rerank", "hybrid_rerank"],
     )
     parser.add_argument("--limit-queries", type=int)
     parser.add_argument("--out", type=Path, required=True)
